@@ -68,12 +68,10 @@ func NewClient(baseURL, token string) *Client {
 
 // ListTasks returns all active (non-completed, non-archived) tasks.
 // When projectID is non-nil, only tasks belonging to that project are returned.
+// Filtering is done client-side — the Tududi API does not support server-side project filtering.
 // Tasks are sorted by priority descending (urgent first), then by due date ascending (nulls last).
 func (c *Client) ListTasks(projectID *int) ([]Task, error) {
 	url := c.baseURL + "/api/v1/tasks"
-	if projectID != nil {
-		url += "?project_id=" + strconv.Itoa(*projectID)
-	}
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
@@ -110,13 +108,20 @@ func (c *Client) ListTasks(projectID *int) ([]Task, error) {
 		tasks = wrapper.Tasks
 	}
 
-	// Filter out completed and archived tasks
+	// Filter: active status + optional project (client-side, API does not support server-side filtering)
 	active := tasks[:0]
 	for _, t := range tasks {
-		if t.Status != StatusCompleted && t.Status != StatusArchived {
-			active = append(active, t)
+		if t.Status == StatusCompleted || t.Status == StatusArchived {
+			continue
 		}
+		if projectID != nil {
+			if t.ProjectID == nil || *t.ProjectID != *projectID {
+				continue
+			}
+		}
+		active = append(active, t)
 	}
+
 
 	// Sort: priority desc (4→1), then due date asc (nulls last)
 	sort.Slice(active, func(i, j int) bool {
