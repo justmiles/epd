@@ -55,6 +55,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
 				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
 				ttlParam(),
+				refreshParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
@@ -69,6 +70,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					Title:    req.GetString("title", ""),
 					Source:   req.GetString("source", ""),
 					TTL:      req.GetArguments()["ttl"],
+					Refresh:  req.GetString("refresh", ""),
 				})
 				if err != nil {
 					return mcpError(err)
@@ -91,16 +93,18 @@ func mcpTools(c *core, w, h int) []mcpTool {
 				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
 				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
 				ttlParam(),
+				refreshParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				in := showImageInput{
-					URL:    req.GetString("url", ""),
-					Title:  req.GetString("title", ""),
-					Source: req.GetString("source", ""),
-					TTL:    req.GetArguments()["ttl"],
+					URL:     req.GetString("url", ""),
+					Title:   req.GetString("title", ""),
+					Source:  req.GetString("source", ""),
+					TTL:     req.GetArguments()["ttl"],
+					Refresh: req.GetString("refresh", ""),
 				}
 				dither := req.GetBool("dither", true)
 				in.Dither = &dither
@@ -210,6 +214,18 @@ func ttlParam() mcp.ToolOption {
 	return mcp.WithString("ttl", mcp.Description(
 		"Optional time to live, as a duration (\"90s\", \"15m\", \"2h\") or seconds. When it expires the display returns "+
 			"to its default screen, not to an earlier push. Omit it for content that should stay until replaced."))
+}
+
+// refreshParam is the optional refresh hint shared by every tool that
+// renders a new screen. Values are passed to core untouched (parseRefresh
+// validates them).
+func refreshParam() mcp.ToolOption {
+	return mcp.WithString("refresh",
+		mcp.Enum(string(refreshAuto), string(refreshPartial), string(refreshFull)),
+		mcp.Description(
+			"How to redraw the e-paper panel. Omit it (auto) in almost all cases: small changes update quietly in place, "+
+				"large ones redraw the whole screen with a brief flash. Use full for important content that must be unmistakable; "+
+				"partial forces a quiet in-place update even for a large change (may leave faint ghosting)."))
 }
 
 // mcpError maps core errors to MCP results. Argument errors are protocol

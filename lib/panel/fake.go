@@ -1,11 +1,16 @@
 package panel
 
-import "sync"
+import (
+	"image"
+	"sync"
+)
 
 // Write is one recorded panel update.
 type Write struct {
 	Mode  RefreshMode
 	Frame *Frame
+	// Region is the area refreshed by a Partial write (zero for Full).
+	Region image.Rectangle
 }
 
 // Fake is an in-memory Panel that records every frame written to it. It is
@@ -41,13 +46,23 @@ func (f *Fake) Refresh(frame *Frame) error {
 	if err := CheckSize(f, frame); err != nil {
 		return err
 	}
-	f.record(Full, frame)
+	f.record(Write{Mode: Full}, frame)
+	return nil
+}
+
+// RefreshPartial records a partial refresh of region; the recorded Frame is
+// the whole new frame.
+func (f *Fake) RefreshPartial(frame *Frame, region image.Rectangle) error {
+	if err := CheckPartial(f, frame, region); err != nil {
+		return err
+	}
+	f.record(Write{Mode: Partial, Region: region}, frame)
 	return nil
 }
 
 // Clear records a full refresh of an all-white frame.
 func (f *Fake) Clear() error {
-	f.record(Full, NewFrame(f.width, f.height))
+	f.record(Write{Mode: Full}, NewFrame(f.width, f.height))
 	return nil
 }
 
@@ -58,11 +73,11 @@ func (f *Fake) Sleep() error {
 	return nil
 }
 
-func (f *Fake) record(mode RefreshMode, frame *Frame) {
-	cp := &Frame{Width: frame.Width, Height: frame.Height, Bits: append([]byte(nil), frame.Bits...)}
+func (f *Fake) record(w Write, frame *Frame) {
+	w.Frame = &Frame{Width: frame.Width, Height: frame.Height, Bits: append([]byte(nil), frame.Bits...)}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.writes = append(f.writes, Write{Mode: mode, Frame: cp})
+	f.writes = append(f.writes, w)
 }
 
 // Writes returns every recorded write, oldest first.

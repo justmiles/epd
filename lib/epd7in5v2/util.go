@@ -1,48 +1,79 @@
 package epd7in5v2
 
 import (
-	"fmt"
-	"log"
-	"os"
+	"errors"
 	"time"
 
 	rpio "github.com/stianeikeland/go-rpio/v4"
 )
 
-func digitalWrite(i uint8, state rpio.State) {
-	debug("util -> digitalWrite(%v,%v)", i, state)
+// busyTimeout bounds how long WaitIdle waits for the controller. A full
+// refresh takes a few seconds.
+const busyTimeout = 60 * time.Second
 
-	pin := rpio.Pin(i)
-	pin.Write(state)
+// rpiBus is the bus over Raspberry Pi GPIO and SPI0 (via /dev/gpiomem).
+type rpiBus struct {
+	rst, dc, cs, busy rpio.Pin
 }
 
-func digitalRead(i uint8) rpio.State {
-	debug("util -> digitalRead(%v)", i)
-	return rpio.ReadPin(rpio.Pin(i))
-}
-
-func delayMS(ms int64) {
-	debug("util -> delayMS(%v)", ms)
-	time.Sleep(time.Duration(ms) * time.Millisecond)
-}
-
-func spiWrite(command ...byte) {
-	debug("util -> spiWrite(%v)", command)
-	err := rpio.SpiBegin(rpio.Spi0)
-	if err != nil {
-		panic(err)
+func newRPIBus(rst, dc, cs, busy uint8) (*rpiBus, error) {
+	if err := rpio.Open(); err != nil {
+		return nil, err
 	}
-
-	rpio.SpiTransmit(command...)
-	rpio.SpiEnd(rpio.Spi0)
-
+	b := &rpiBus{rst: rpio.Pin(rst), dc: rpio.Pin(dc), cs: rpio.Pin(cs), busy: rpio.Pin(busy)}
+	b.rst.Output()
+	b.dc.Output()
+	b.cs.Output()
+	b.busy.Input()
+	rpio.SpiChipSelect(0)
+	return b, nil
 }
 
-var l = log.New(os.Stdout, "", 0)
+// Reset is the reference reset pulse: high 20ms, low 2ms, high 20ms.
+func (b *rpiBus) Reset() {
+	b.rst.High()
+	time.Sleep(20 * time.Millisecond)
+	b.rst.Low()
+	time.Sleep(2 * time.Millisecond)
+	b.rst.High()
+	time.Sleep(20 * time.Millisecond)
+}
 
-func debug(msg string, i ...interface{}) {
-	if debugEnabled {
-		l.SetPrefix(time.Now().Format("2006-01-02 15:04:05 - "))
-		l.Print(fmt.Sprintf(msg, i...))
+func (b *rpiBus) Command(c byte) {
+	b.dc.Low()
+	b.write([]byte{c})
+}
+
+func (b *rpiBus) Data(d ...byte) {
+	b.dc.High()
+	b.write(d)
+}
+
+// write sends p in one SPI transaction (a whole frame at once rather than a
+// transaction per byte).
+func (b *rpiBus) write(p []byte) {
+	b.cs.Low()
+	if err := rpio.SpiBegin(rpio.Spi0); err != nil {
+		panic(err) // the SPI registers are not mapped: unrecoverable
+	}
+	rpio.SpiTransmit(p...)
+	rpio.SpiEnd(rpio.Spi0)
+	b.cs.High()
+}
+
+// WaitIdle waits (after the reference's minimum 100ms settle) until BUSY
+// goes high, polling GET STATUS as the Python reference does.
+func (b *rpiBus) WaitIdle() error {
+	time.Sleep(100 * time.Millisecond)
+	deadline := time.Now().Add(busyTimeout)
+	for {
+		b.Command(getStatus)
+		if b.busy.Read() == rpio.High {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return errors.New("epd7in5v2: timed out waiting for BUSY; is the panel connected and initialized?")
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

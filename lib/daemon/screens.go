@@ -30,6 +30,9 @@ type screen struct {
 	frame     *panel.Frame
 	frameID   string // id of frame in the store
 	historyID string // history entry this screen shows, if any
+	// refresh is the caller's refresh hint for putting this screen up
+	// ("" = auto). Not persisted: a restart always writes full.
+	refresh refreshHint
 }
 
 // Screen kinds reported by get_status.
@@ -90,7 +93,7 @@ func (c *core) showLocked(s *screen, ttl time.Duration) error {
 		return fmt.Errorf("persist screen: %w", err)
 	}
 	c.armExpiryLocked()
-	return c.writePanelLocked(s.frame)
+	return c.writePanelLocked(s.frame, s.refresh)
 }
 
 // armExpiryLocked (re)schedules the TTL timer for the current screen.
@@ -123,7 +126,7 @@ func (c *core) showBaselineLocked() {
 	if err := c.persistLocked(); err != nil {
 		logf("persist screen: %v", err)
 	}
-	if err := c.writePanelLocked(c.baselineFrame()); err != nil {
+	if err := c.writePanelLocked(c.baselineFrame(), refreshAuto); err != nil {
 		logf("show baseline: %v", err)
 	}
 }
@@ -147,11 +150,11 @@ func (c *core) clear(in clearInput) (status, error) {
 }
 
 // writePanelLocked hands f to the serialized panel queue.
-func (c *core) writePanelLocked(f *panel.Frame) error {
+func (c *core) writePanelLocked(f *panel.Frame, hint refreshHint) error {
 	if c.closed {
 		return nil
 	}
-	return c.writer.write(f)
+	return c.writer.write(f, hint)
 }
 
 // screenRecord is the persisted form of the current screen (screen.json).
@@ -248,7 +251,7 @@ func (c *core) restore() error {
 	c.current = &screen{kind: rec.Kind, title: rec.Title, source: rec.Source,
 		pushedAt: rec.PushedAt, expiresAt: rec.ExpiresAt, frame: f, frameID: rec.Frame, historyID: rec.HistoryID}
 	c.armExpiryLocked()
-	return c.writePanelLocked(f)
+	return c.writePanelLocked(f, refreshAuto)
 }
 
 // close stops all timers; nothing reaches the panel afterwards.
