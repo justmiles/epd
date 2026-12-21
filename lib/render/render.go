@@ -1,5 +1,11 @@
 // Package render turns screen content into a panel-sized 1-bit frame and a
 // report of how it fit.
+//
+// A Renderer holds what rendering needs beyond the content itself: the
+// image schemes Markdown images may use (icon:, https:, data:, plus any
+// registered with WithScheme, e.g. widget:) and the cache for fetched
+// images. Text is converted to 1-bit by threshold; photographic image
+// sources are dithered (Floyd-Steinberg) at their final size.
 package render
 
 import (
@@ -9,6 +15,8 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"net/http"
+	"time"
 
 	mdpng "github.com/justmiles/epd/lib/md-png"
 	"github.com/justmiles/epd/lib/panel"
@@ -27,11 +35,61 @@ type Result struct {
 	Preview []byte
 }
 
-// Markdown renders GitHub Flavored Markdown at the panel width, measuring its
-// natural height to detect overflow.
+// Renderer renders content. It is safe for concurrent use.
+type Renderer struct {
+	schemes map[string]SchemeFunc
+	client  *http.Client
+	timeout time.Duration
+}
+
+// Option configures a Renderer.
+type Option func(*Renderer)
+
+// WithScheme registers (or replaces) the handler for a Markdown image
+// scheme, named without the colon (e.g. "widget").
+func WithScheme(name string, fn SchemeFunc) Option {
+	return func(r *Renderer) { r.schemes[name] = fn }
+}
+
+// WithHTTPClient sets the client used to fetch https: images.
+func WithHTTPClient(c *http.Client) Option {
+	return func(r *Renderer) { r.client = c }
+}
+
+// WithFetchTimeout bounds each https: image fetch (default 10s).
+func WithFetchTimeout(d time.Duration) Option {
+	return func(r *Renderer) { r.timeout = d }
+}
+
+// New builds a Renderer with the built-in image schemes.
+func New(opts ...Option) *Renderer {
+	r := &Renderer{
+		client:  http.DefaultClient,
+		timeout: 10 * time.Second,
+	}
+	r.schemes = map[string]SchemeFunc{
+		"icon": iconScheme,
+	}
+	for _, o := range opts {
+		o(r)
+	}
+	return r
+}
+
+var defaultRenderer = New()
+
+// Markdown renders with a default Renderer. See Renderer.Markdown.
 func Markdown(src string, width, height int) (*Result, error) {
+	return defaultRenderer.Markdown(src, width, height)
+}
+
+// Markdown renders GitHub Flavored Markdown (plus images and the columns
+// block) at the panel width, measuring its natural height to detect
+// overflow. Problems with images in the content are *ImageError.
+func (r *Renderer) Markdown(src string, width, height int) (*Result, error) {
 	var buf bytes.Buffer
-	if err := mdpng.Convert([]byte(src), &buf, mdpng.WithWidth(width)); err != nil {
+	err := mdpng.Convert([]byte(src), &buf, mdpng.WithWidth(width), mdpng.WithImages(r.resolveImage))
+	if err != nil {
 		return nil, fmt.Errorf("render markdown: %w", err)
 	}
 	img, err := png.Decode(&buf)

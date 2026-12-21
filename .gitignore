@@ -10,3 +10,4 @@ epd-armv6
 
 # Local issue tracker (gitignored; lives only in the main checkout)
 .scratch/
+lib/render/testdata/golden/*.actual.png

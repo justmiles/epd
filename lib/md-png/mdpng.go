@@ -23,6 +23,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 // Option configures the markdown-to-PNG conversion.
@@ -34,6 +35,7 @@ type config struct {
 	Padding  int
 	FontSize float64
 	DarkMode bool
+	Images   ImageFunc // nil renders images as their alt text
 }
 
 func defaultConfig() *config {
@@ -84,6 +86,7 @@ func Convert(markdown []byte, w io.Writer, opts ...Option) error {
 		),
 		goldmark.WithParserOptions(
 			parser.WithAutoHeadingID(),
+			parser.WithASTTransformers(util.Prioritized(imageAttrs{}, 100)),
 		),
 	)
 

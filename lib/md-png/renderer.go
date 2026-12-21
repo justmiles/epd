@@ -2,6 +2,7 @@ package mdpng
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"io"
 	"math"
@@ -32,6 +33,9 @@ type renderer struct {
 	// Layout state.
 	y          float64 // current Y position
 	lineHeight float64
+
+	images map[imageKey]image.Image // resolved images, shared by all passes
+	err    error                    // first image error; aborts the render
 }
 
 func newRenderer(cfg *config, source []byte) *renderer {
@@ -52,6 +56,9 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 
 	// Measure pass to determine total height.
 	measuredHeight := r.measure(doc, contentWidth)
+	if r.err != nil {
+		return r.err
+	}
 
 	totalHeight := measuredHeight
 	if r.cfg.Height > 0 {
@@ -511,17 +518,25 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 		return
 	}
 
-	// Build styled words: each word carries its own style.
+	// Build styled words: each word carries its own style. Images are
+	// words of their own size.
 	type styledWord struct {
 		text          string
 		bold          bool
 		italic        bool
 		code          bool
 		strikethrough bool
+		img           image.Image
 	}
 
 	var words []styledWord
 	for _, seg := range segments {
+		if seg.image != nil {
+			if img := r.image(seg.image, int(effectiveWidth)); img != nil {
+				words = append(words, styledWord{img: img})
+			}
+			continue
+		}
 		segWords := strings.Fields(seg.text)
 		for _, w := range segWords {
 			words = append(words, styledWord{
@@ -539,6 +554,18 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 	}
 
 	lineSpacing := r.fontSize() * 1.5
+
+	// Lay out words into lines. A line is as tall as its tallest image (at
+	// least lineSpacing); text and images are centred vertically in it.
+	type placed struct {
+		word styledWord
+		x, w float64
+	}
+	type line struct {
+		words  []placed
+		height float64
+	}
+	lines := []line{{height: lineSpacing}}
 	curX := xStart
 
 	for i, word := range words {
@@ -551,7 +578,12 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 			r.codeInline--
 		}
 
-		wordW, _ := dc.MeasureString(word.text)
+		var wordW, wordH float64
+		if word.img != nil {
+			wordW, wordH = float64(word.img.Bounds().Dx()), float64(word.img.Bounds().Dy())
+		} else {
+			wordW, _ = dc.MeasureString(word.text)
+		}
 		spaceW, _ := dc.MeasureString(" ")
 
 		// Add space before word (except first word on a line).
@@ -561,31 +593,51 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 
 		// Wrap to next line if needed.
 		if curX+wordW > xStart+effectiveWidth && curX > xStart {
-			r.y += lineSpacing
+			lines = append(lines, line{height: lineSpacing})
 			curX = xStart
 		}
 
-		if !measureOnly {
-			if word.strikethrough {
-				dc.SetColor(r.mutedColor())
-			} else {
-				dc.SetColor(r.textColor())
-			}
-			dc.DrawString(word.text, curX, r.y+r.fontSize())
-
-			// Draw strikethrough line.
-			if word.strikethrough {
-				lineY := r.y + r.fontSize()*0.65
-				dc.SetLineWidth(1)
-				dc.DrawLine(curX, lineY, curX+wordW, lineY)
-				dc.Stroke()
-			}
-		}
+		cur := &lines[len(lines)-1]
+		cur.words = append(cur.words, placed{word: word, x: curX, w: wordW})
+		cur.height = math.Max(cur.height, wordH)
 		curX += wordW
 	}
 
-	// Advance past the last line.
-	r.y += lineSpacing
+	for _, ln := range lines {
+		if !measureOnly {
+			textY := r.y + (ln.height-lineSpacing)/2
+			for _, p := range ln.words {
+				word := p.word
+				if word.img != nil {
+					b := word.img.Bounds()
+					dc.DrawImage(word.img, int(p.x)-b.Min.X, int(r.y+(ln.height-float64(b.Dy()))/2)-b.Min.Y)
+					continue
+				}
+				if word.code {
+					r.codeInline++
+				}
+				r.loadFont(dc, word.bold, word.italic)
+				if word.code {
+					r.codeInline--
+				}
+				if word.strikethrough {
+					dc.SetColor(r.mutedColor())
+				} else {
+					dc.SetColor(r.textColor())
+				}
+				dc.DrawString(word.text, p.x, textY+r.fontSize())
+
+				// Draw strikethrough line.
+				if word.strikethrough {
+					lineY := textY + r.fontSize()*0.65
+					dc.SetLineWidth(1)
+					dc.DrawLine(p.x, lineY, p.x+p.w, lineY)
+					dc.Stroke()
+				}
+			}
+		}
+		r.y += ln.height
+	}
 
 	// Restore default font.
 	r.loadFont(dc, false, false)
@@ -598,6 +650,7 @@ type inlineSegment struct {
 	code          bool
 	strikethrough bool
 	link          string
+	image         *ast.Image // set for image segments (text is empty)
 }
 
 // collectInlineSegments walks inline children to gather styled text segments.
@@ -669,6 +722,13 @@ func (r *renderer) walkInline(node ast.Node, segments *[]inlineSegment) {
 				text: string(n.URL(r.source)),
 				link: string(n.URL(r.source)),
 			})
+
+		case *ast.Image:
+			if r.cfg.Images == nil {
+				r.walkInline(n, segments) // alt text
+				continue
+			}
+			*segments = append(*segments, inlineSegment{image: n})
 
 		case *ast.RawHTML:
 			// Skip raw HTML.
