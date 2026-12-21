@@ -145,3 +145,18 @@ func TestStateFilesAreNeverLeftPartiallyWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A push on top of an active baseline must survive a restart: restoring
+// the active baseline must not take the screen back from the push.
+func TestRestartKeepsAPinnedPushOverAnActiveBaseline(t *testing.T) {
+	h := daemontest.New(t)
+	saveBaseline(t, h, "home", "# Home")
+	activate(t, h, "home")
+	push(t, h, map[string]any{"template": "# Notes", "title": "Notes", "ttl": "none"})
+
+	h2 := restart(t, h)
+
+	if st := getStatus(t, h2); st.Kind != "push" || st.Title != "Notes" || st.ExpiresAt != nil {
+		t.Fatalf("status after restart = %+v, want the pinned Notes push", st)
+	}
+}
