@@ -3,6 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"image"
 	"log"
 	"net"
 	"net/http"
@@ -195,4 +196,9 @@ func (l *lockedPanel) Refresh(f *panel.Frame) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.p.Refresh(f)
+}
+func (l *lockedPanel) RefreshPartial(f *panel.Frame, r image.Rectangle) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.p.RefreshPartial(f, r)
 }

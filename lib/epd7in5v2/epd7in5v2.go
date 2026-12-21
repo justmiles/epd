@@ -1,247 +1,183 @@
+// Package epd7in5v2 drives the Waveshare 7.5" V2 e-paper panel (800x480,
+// UC8179-class controller).
+//
+// Command sequences follow Waveshare's reference drivers:
+// https://github.com/waveshareteam/e-Paper/blob/master/RaspberryPi_JetsonNano/c/lib/e-Paper/EPD_7in5_V2.c
+// and (for the partial window math, which is buggy in C)
+// https://github.com/waveshareteam/e-Paper/blob/master/RaspberryPi_JetsonNano/python/lib/waveshare_epd/epd7in5_V2.py
 package epd7in5v2
 
-// ported from https://github.com/waveshare/e-Paper/blob/master/RaspberryPi%26JetsonNano/c/lib/e-Paper/EPD_7in5_V2.c
-
-import (
-	"fmt"
-	"time"
-
-	rpio "github.com/stianeikeland/go-rpio/v4"
-)
+import "image"
 
 const (
-	debugEnabled bool = false
-
 	epdWidth  int = 800
 	epdHeight int = 480
 
-	// Byte settings pulled from
-	// https://github.com/waveshare/e-Paper/blob/751a9fb93fdd486511222777b0070c51bf436386/RaspberryPi%26JetsonNano/c/lib/e-Paper/EPD_7in5.c#L25
-	panelSetting                 byte = 0x00
-	powerSetting                 byte = 0x01
-	powerOff                     byte = 0x02
-	powerOffSequenceSetting      byte = 0x03
-	powerOn                      byte = 0x04
-	powerOnMeasure               byte = 0x05
-	boosterSoftStart             byte = 0x06
-	deepSleep                    byte = 0x07
-	dataStartTransmission1       byte = 0x10
-	dataStop                     byte = 0x11
-	displayRefresh               byte = 0x12
-	dataStartTransmission2       byte = 0x13
-	vcomLut                      byte = 0x20
-	w2WLut                       byte = 0x21
-	b2WLut                       byte = 0x22
-	w2BLut                       byte = 0x23
-	b2BLut                       byte = 0x24
-	pllControl                   byte = 0x30
-	temperatureSensorCalibration byte = 0x40
-	temperatureSensorSelection   byte = 0x41
-	temperatureSensorWrite       byte = 0x42
-	temperatureSensorRead        byte = 0x43
-	vcomAndDataIntervalSetting   byte = 0x50
-	lowPowerDetection            byte = 0x51
-	tconSetting                  byte = 0x60
-	resolutionSetting            byte = 0x61
-	getStatus                    byte = 0x71
-	autoMeasureVcom              byte = 0x80
-	readVcomValue                byte = 0x81
-	vcmDcSetting                 byte = 0x82
-	partialWindow                byte = 0x90
-	partialIn                    byte = 0x91
-	partialOut                   byte = 0x92
-	programMode                  byte = 0xa0
-	activeProgram                byte = 0xa1
-	readOtpData                  byte = 0xa2
-	powerSaving                  byte = 0xe3
+	panelSetting               byte = 0x00
+	powerSetting               byte = 0x01
+	powerOff                   byte = 0x02
+	powerOn                    byte = 0x04
+	boosterSoftStart           byte = 0x06
+	deepSleep                  byte = 0x07
+	dataStartTransmission1     byte = 0x10 // OLD RAM
+	displayRefresh             byte = 0x12
+	dataStartTransmission2     byte = 0x13 // NEW RAM
+	dualSPI                    byte = 0x15
+	vcomAndDataIntervalSetting byte = 0x50
+	tconSetting                byte = 0x60
+	resolutionSetting          byte = 0x61
+	getStatus                  byte = 0x71
+	partialWindow              byte = 0x90
+	partialIn                  byte = 0x91
+	partialOut                 byte = 0x92
+	cascadeSetting             byte = 0xE0
+	forceTemperature           byte = 0xE5
 )
 
-// EPD ..
-type EPD struct {
-	resetPin uint8
-	dcPin    uint8
-	csPin    uint8
-	busyPin  uint8
-
-	Height int
-	Width  int
+// bus is the hardware seam under the controller: reset line, command/data
+// writes over SPI, and the BUSY line.
+type bus interface {
+	// Reset pulses the reset line.
+	Reset()
+	// Command sends one command byte (DC low).
+	Command(c byte)
+	// Data sends data bytes for the preceding command (DC high).
+	Data(d ...byte)
+	// WaitIdle blocks until the controller releases BUSY.
+	WaitIdle() error
 }
 
-// NewRaspberryPiHat intialized the EDP for Raspberry PI
-func NewRaspberryPiHat() (*EPD, error) {
-	return New(
-		17, // Reset Pin / GPIO_17
-		25, // DC Pin / GPIO_25
-		8,  // CS Pin / GPIO_8
-		24, // Busy Pin / GPIO_24
-	)
+// controller speaks the panel's command set over a bus. Frames are packed
+// 1-bit rows, MSB first, with a set bit meaning black.
+type controller struct {
+	bus           bus
+	width, height int
 }
 
-// New EPD7in5_V2 str
-func New(resetPin, dcPin, csPin, busyPin uint8) (*EPD, error) {
-
-	// rpio.Mode()
-	err := rpio.Open()
-	if err != nil {
-		return nil, err
+// initFull is EPD_7IN5_V2_Init: OTP waveform for a full refresh.
+func (c *controller) initFull() error {
+	b := c.bus
+	b.Reset()
+	b.Command(powerSetting)
+	b.Data(0x07, 0x07, 0x3F, 0x3F) // VGH=20V, VGL=-20V, VDH=15V, VDL=-15V
+	b.Command(boosterSoftStart)
+	b.Data(0x17, 0x17, 0x28, 0x17)
+	b.Command(powerOn)
+	if err := b.WaitIdle(); err != nil {
+		return err
 	}
-
-	rpio.PinMode(rpio.Pin(resetPin), rpio.Mode(rpio.Output))
-	rpio.PinMode(rpio.Pin(dcPin), rpio.Mode(rpio.Output))
-	rpio.PinMode(rpio.Pin(csPin), rpio.Mode(rpio.Output))
-	rpio.PinMode(rpio.Pin(busyPin), rpio.Mode(rpio.Input))
-
-	rpio.SpiSpeed(4000000)
-	rpio.SpiChipSelect(0)
-
-	return &EPD{
-		resetPin: resetPin,
-		dcPin:    dcPin,
-		csPin:    csPin,
-		busyPin:  busyPin,
-		Height:   epdHeight,
-		Width:    epdWidth,
-	}, nil
+	b.Command(panelSetting)
+	b.Data(0x1F) // KW mode, LUT from OTP
+	b.Command(resolutionSetting)
+	b.Data(byte(c.width>>8), byte(c.width), byte(c.height>>8), byte(c.height))
+	b.Command(dualSPI)
+	b.Data(0x00)
+	b.Command(vcomAndDataIntervalSetting)
+	b.Data(0x10, 0x07) // NEW RAM: 1 = black
+	b.Command(tconSetting)
+	b.Data(0x22)
+	return nil
 }
 
-// Display is used to transmit a frame of image and display
-func (epd EPD) Display(img []byte) {
-	epd.SendCommand(dataStartTransmission2)
-	delayMS(2)
-
-	for i := 0; i < len(img); i++ {
-		epd.SendData(img[i])
+// initPartial is EPD_7IN5_V2_Init_Part: the forced temperature selects the
+// OTP partial (fast) waveform.
+func (c *controller) initPartial() error {
+	b := c.bus
+	b.Reset()
+	b.Command(panelSetting)
+	b.Data(0x1F)
+	b.Command(powerOn)
+	if err := b.WaitIdle(); err != nil {
+		return err
 	}
-
-	epd.TurnOnDisplay()
+	b.Command(cascadeSetting)
+	b.Data(0x02) // use forced temperature
+	b.Command(forceTemperature)
+	b.Data(0x6E)
+	return nil
 }
 
-// TurnOnDisplay turns on the device display
-func (epd EPD) TurnOnDisplay() {
-	epd.SendCommand(displayRefresh)
-	delayMS(100)
-	epd.ReadBusy()
-}
-
-// Clear is used to clear the e-paper to white
-func (epd EPD) Clear() {
-	epd.SendCommand(dataStartTransmission1)
-
-	for i := 1; i <= int(epdWidth*epdHeight/8); i++ {
-		epd.SendData(panelSetting)
+// displayFull writes the whole frame to OLD RAM (inverted: 1 = white) and
+// NEW RAM (1 = black) and refreshes. Keeping OLD RAM equal to the screen is
+// what lets a later partial refresh drive the right transitions.
+func (c *controller) displayFull(bits []byte) error {
+	inv := make([]byte, len(bits))
+	for i, v := range bits {
+		inv[i] = ^v
 	}
+	c.bus.Command(dataStartTransmission1)
+	c.bus.Data(inv...)
+	c.bus.Command(dataStartTransmission2)
+	c.bus.Data(bits...)
+	return c.refresh()
+}
 
-	epd.SendCommand(dataStartTransmission2)
-	for i := 1; i <= int(epdWidth*epdHeight/8); i++ {
-		epd.SendData(panelSetting)
+// clear writes white to both RAMs and refreshes.
+func (c *controller) clear() error {
+	n := (c.width + 7) / 8 * c.height
+	white := make([]byte, n)
+	for i := range white {
+		white[i] = 0xFF
 	}
-
-	epd.TurnOnDisplay()
+	c.bus.Command(dataStartTransmission1)
+	c.bus.Data(white...)
+	c.bus.Command(dataStartTransmission2)
+	c.bus.Data(make([]byte, n)...)
+	return c.refresh()
 }
 
-// HardwareReset resets the hardware
-func (epd EPD) HardwareReset() {
-	debug("epd -> HardwareReset")
-	digitalWrite(epd.resetPin, rpio.High)
-	delayMS(200)
-	digitalWrite(epd.resetPin, rpio.Low)
-	delayMS(2)
-	digitalWrite(epd.resetPin, rpio.High)
-	delayMS(200)
+// partialWindowFor widens r to whole bytes horizontally, as the controller
+// requires.
+func partialWindowFor(r image.Rectangle) image.Rectangle {
+	return image.Rect(r.Min.X&^7, r.Min.Y, (r.Max.X+7)&^7, r.Max.Y)
 }
 
-// SendCommand to device
-func (epd EPD) SendCommand(command ...byte) {
-	debug("epd -> SendCommand %v", command)
-	digitalWrite(epd.dcPin, rpio.Low)
-	digitalWrite(epd.csPin, rpio.Low)
-	spiWrite(command...)
-	digitalWrite(epd.csPin, rpio.High)
-}
+// displayPartial is EPD_7IN5_V2_Display_Part for region r of the full frame
+// bits, followed by PARTIAL OUT. Requires partial mode (initPartial).
+func (c *controller) displayPartial(bits []byte, r image.Rectangle) error {
+	w := partialWindowFor(r)
+	xe, ye := w.Max.X-1, w.Max.Y-1 // inclusive ends
+	b := c.bus
+	b.Command(vcomAndDataIntervalSetting)
+	b.Data(0xA9, 0x07) // DDX inverted (NEW RAM: 1 = white), copy NEW to OLD after refresh
+	b.Command(partialIn)
+	b.Command(partialWindow)
+	b.Data(byte(w.Min.X>>8), byte(w.Min.X), byte(xe>>8), byte(xe),
+		byte(w.Min.Y>>8), byte(w.Min.Y), byte(ye>>8), byte(ye), 0x01)
 
-// SendData to device
-func (epd EPD) SendData(command ...byte) {
-	debug("epd -> SendData %v", command)
-	digitalWrite(epd.dcPin, rpio.High)
-	digitalWrite(epd.csPin, rpio.Low)
-	spiWrite(command...)
-	digitalWrite(epd.csPin, rpio.High)
-}
-
-// HardwareInit used to initialize e-Paper or wakeup e-Paper from sleep mode.
-func (epd EPD) HardwareInit() {
-	debug("epd -> HardwareInit")
-
-	epd.HardwareReset()
-
-	epd.SendCommand(powerSetting)
-	epd.SendData(deepSleep)
-	epd.SendData(deepSleep)
-	epd.SendData(0x3f) // VDH=15V
-	epd.SendData(0x3f) // VDL=-15V
-	delayMS(200)
-
-	epd.SendCommand(powerOn)
-	delayMS(100)
-	epd.ReadBusy()
-	delayMS(200)
-
-	epd.SendCommand(panelSetting)
-	epd.SendData(0x1F) // KW-3f   KWR-2F	BWROTP 0f	BWOTP 1f
-	delayMS(200)
-
-	epd.SendCommand(resolutionSetting) // tres
-	epd.SendData(powerOffSequenceSetting)
-	epd.SendData(vcomLut)
-	epd.SendData(powerSetting) // gate 480
-	epd.SendData(0xE0)
-	delayMS(200)
-
-	epd.SendCommand(0x15)
-	epd.SendData(panelSetting)
-	delayMS(200)
-
-	epd.SendCommand(vcomAndDataIntervalSetting) // VCOM AND DATA INTERVAL SETTING
-	epd.SendData(dataStartTransmission1)
-	epd.SendData(deepSleep)
-	delayMS(200)
-
-	epd.SendCommand(tconSetting)
-	epd.SendData(b2WLut)
-}
-
-// ReadBusy waits until the EPD is no longer busy, with a 60 second timeout.
-func (epd EPD) ReadBusy() {
-	done := make(chan struct{})
-
-	// Wait for busy
-	go func() {
-		epd.SendCommand(getStatus)
-		for digitalRead(epd.busyPin) == rpio.Low {
-			debug("epd -> ReadBusy")
-			epd.SendCommand(getStatus)
-			delayMS(200)
+	stride := (c.width + 7) / 8
+	x0, x1 := w.Min.X/8, w.Max.X/8
+	data := make([]byte, 0, (x1-x0)*w.Dy())
+	for y := w.Min.Y; y < w.Max.Y; y++ {
+		for _, v := range bits[y*stride+x0 : y*stride+x1] {
+			data = append(data, ^v)
 		}
-
-		select {
-		case done <- struct{}{}:
-		default:
-		}
-	}()
-
-	select {
-	case <-done:
-		return
-	case <-time.After(60 * time.Second):
-		fmt.Println("Timeout waiting for EPD busy status. Did you initialize (wake) the device?")
 	}
+	b.Command(dataStartTransmission2)
+	b.Data(data...)
+	if err := c.refresh(); err != nil {
+		return err
+	}
+	b.Command(partialOut)
+	return nil
 }
 
-// Sleep is used to set the device to sleep mode
-func (epd EPD) Sleep() {
-	epd.SendCommand(powerOff)
-	epd.ReadBusy()
+func (c *controller) refresh() error {
+	c.bus.Command(displayRefresh)
+	return c.bus.WaitIdle()
+}
 
-	epd.SendCommand(deepSleep)
-	epd.SendData(0xA5)
+// sleep powers the panel off and enters deep sleep. Waking needs a reset
+// and a full init.
+func (c *controller) sleep() error {
+	b := c.bus
+	b.Command(vcomAndDataIntervalSetting)
+	b.Data(0xF7)
+	b.Command(powerOff)
+	if err := b.WaitIdle(); err != nil {
+		return err
+	}
+	b.Command(deepSleep)
+	b.Data(0xA5)
+	return nil
 }
