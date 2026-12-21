@@ -91,16 +91,18 @@ func mcpTools(c *core, w, h int) []mcpTool {
 				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
 				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
 				ttlParam(),
+				refreshParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				in := showImageInput{
-					URL:    req.GetString("url", ""),
-					Title:  req.GetString("title", ""),
-					Source: req.GetString("source", ""),
-					TTL:    req.GetArguments()["ttl"],
+					URL:     req.GetString("url", ""),
+					Title:   req.GetString("title", ""),
+					Source:  req.GetString("source", ""),
+					TTL:     req.GetArguments()["ttl"],
+					Refresh: req.GetString("refresh", ""),
 				}
 				dither := req.GetBool("dither", true)
 				in.Dither = &dither

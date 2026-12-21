@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"encoding/base64"
 	"image"
 	"net/http"
 	"strings"
@@ -195,6 +196,35 @@ func TestMCPShowMarkdownTakesARefreshHint(t *testing.T) {
 	}
 	if w := lastWrite(t, h); w.Mode != panel.Full {
 		t.Fatalf("refresh mode = %v, want full as hinted over MCP", w.Mode)
+	}
+}
+
+func TestShowImageTakesARefreshHintOverRESTAndMCP(t *testing.T) {
+	h := daemontest.New(t)
+	push(t, h, map[string]any{"template": "# Chart"})
+	h.Clock.Advance(gap)
+	b64 := base64.StdEncoding.EncodeToString(rampPNG(t, 400, 200))
+
+	resp := h.REST(t, http.MethodPost, "/api/v1/screens/image", map[string]any{"png": b64, "refresh": "partial"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d body %s", resp.StatusCode, resp.Body)
+	}
+	if w := lastWrite(t, h); w.Mode != panel.Partial {
+		t.Fatalf("refresh mode = %v, want partial as hinted for a full-screen image", w.Mode)
+	}
+
+	h.Clock.Advance(gap)
+	res := daemontest.CallTool(t, h.MCP(t), "show_image", map[string]any{"png": b64, "refresh": "full"})
+	if res.IsError {
+		t.Fatalf("show_image failed: %s", textContent(res))
+	}
+	if w := lastWrite(t, h); w.Mode != panel.Full {
+		t.Fatalf("refresh mode = %v, want full as hinted over MCP", w.Mode)
+	}
+
+	bad := h.REST(t, http.MethodPost, "/api/v1/screens/image", map[string]any{"png": b64, "refresh": "slow"})
+	if bad.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unknown hint: status %d, want 400", bad.StatusCode)
 	}
 }
 
