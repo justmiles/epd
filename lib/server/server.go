@@ -23,7 +23,9 @@ func NewEPDServer(device string) (*EPDServer, error) {
 	}
 
 	// Initialize hardware on startup
-	d.HardwareInit()
+	if err := d.HardwareInit(); err != nil {
+		return nil, fmt.Errorf("failed to initialize EPD hardware: %w", err)
+	}
 	log.Printf("EPD hardware initialized (device: %s)", device)
 
 	return &EPDServer{

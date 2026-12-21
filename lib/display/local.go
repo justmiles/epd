@@ -16,14 +16,14 @@ import (
 	"github.com/disintegration/imaging"
 	"github.com/fogleman/gg"
 	"github.com/golang/freetype/truetype"
-	epd "github.com/justmiles/epd/lib/epd7in5v2"
+	"github.com/justmiles/epd/lib/epd7in5v2"
+	"github.com/justmiles/epd/lib/panel"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
-// LocalDisplay implements Service for direct hardware access via SPI/GPIO.
+// LocalDisplay implements Service on top of a panel.Panel.
 type LocalDisplay struct {
-	epd    *epd.EPD
-	device string
+	panel panel.Panel
 }
 
 // NewLocalDisplay creates a new local display service for the given device.
@@ -32,21 +32,29 @@ func NewLocalDisplay(device string) (*LocalDisplay, error) {
 		return nil, fmt.Errorf("device %s is not supported", device)
 	}
 
-	epdDevice, err := epd.NewRaspberryPiHat()
+	p, err := epd7in5v2.NewPanel()
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize EPD hardware: %w", err)
 	}
 
-	return &LocalDisplay{
-		epd:    epdDevice,
-		device: device,
-	}, nil
+	return NewLocalDisplayWithPanel(p), nil
+}
+
+// NewLocalDisplayWithPanel creates a local display service driving p.
+func NewLocalDisplayWithPanel(p panel.Panel) *LocalDisplay {
+	return &LocalDisplay{panel: p}
 }
 
 // HardwareInit initializes (wakes) the display hardware.
-func (l *LocalDisplay) HardwareInit() {
-	l.epd.HardwareInit()
+func (l *LocalDisplay) HardwareInit() error {
+	return l.panel.Init()
 }
+
+// Width returns the panel width in pixels.
+func (l *LocalDisplay) Width() int { return l.panel.Width() }
+
+// Height returns the panel height in pixels.
+func (l *LocalDisplay) Height() int { return l.panel.Height() }
 
 // DisplayImage accepts raw PNG data and displays it on the EPD.
 func (l *LocalDisplay) DisplayImage(pngData []byte) error {
@@ -55,15 +63,13 @@ func (l *LocalDisplay) DisplayImage(pngData []byte) error {
 		return fmt.Errorf("failed to decode PNG: %w", err)
 	}
 
-	processed := processImage(img, l.epd.Width, l.epd.Height)
-	buf := convertImage(processed, l.epd.Width, l.epd.Height)
-	l.epd.Display(buf)
-	return nil
+	w, h := l.panel.Width(), l.panel.Height()
+	return l.panel.Refresh(panel.FromImage(processImage(img, w, h), w, h))
 }
 
 // DisplayImageFromFile reads an image from a file path or URL and displays it.
 func (l *LocalDisplay) DisplayImageFromFile(filePath string) error {
-	pngData, err := ReadImageFile(filePath, l.epd.Width, l.epd.Height)
+	pngData, err := ReadImageFile(filePath, l.panel.Width(), l.panel.Height())
 	if err != nil {
 		return err
 	}
@@ -72,36 +78,28 @@ func (l *LocalDisplay) DisplayImageFromFile(filePath string) error {
 
 // DisplayText renders text and displays it on the EPD.
 func (l *LocalDisplay) DisplayText(text string) error {
-	img, err := renderText(text, l.epd.Width, l.epd.Height)
+	w, h := l.panel.Width(), l.panel.Height()
+	img, err := renderText(text, w, h)
 	if err != nil {
 		return err
 	}
 
-	buf := convertImage(img, l.epd.Width, l.epd.Height)
-	l.epd.Display(buf)
-	return nil
+	return l.panel.Refresh(panel.FromImage(img, w, h))
 }
 
 // Clear clears the EPD to white.
 func (l *LocalDisplay) Clear() error {
-	l.epd.Clear()
-	return nil
+	return l.panel.Clear()
 }
 
 // Sleep puts the EPD into sleep mode.
 func (l *LocalDisplay) Sleep() error {
-	l.epd.Sleep()
-	return nil
+	return l.panel.Sleep()
 }
 
 // Close releases resources. For local display, this is a no-op.
 func (l *LocalDisplay) Close() error {
 	return nil
-}
-
-// EPD returns the underlying EPD device for direct access (e.g. HardwareInit).
-func (l *LocalDisplay) EPD() *epd.EPD {
-	return l.epd
 }
 
 // --- Shared image processing utilities ---
@@ -205,35 +203,6 @@ func renderText(text string, epdWidth, epdHeight int) (image.Image, error) {
 
 	dc.DrawStringWrapped(text, 0, (maxHeight-measuredHeight)/2-(fontSize/4), 0, 0, maxWidth, lineSpacing, gg.AlignCenter)
 	return dc.Image(), nil
-}
-
-// convertImage converts an image into a ready-to-display byte buffer for the EPD.
-func convertImage(img image.Image, epdWidth, epdHeight int) []byte {
-	var byteToSend byte = 0x00
-	var bgColor = 1
-
-	buffer := bytes.Repeat([]byte{byteToSend}, (epdWidth/8)*epdHeight)
-
-	for j := 0; j < epdHeight; j++ {
-		for i := 0; i < epdWidth; i++ {
-			bit := bgColor
-
-			if i < img.Bounds().Dx() && j < img.Bounds().Dy() {
-				bit = color.Palette([]color.Color{color.White, color.Black}).Index(img.At(i, j))
-			}
-
-			if bit == 1 {
-				byteToSend |= 0x80 >> (uint32(i) % 8)
-			}
-
-			if i%8 == 7 {
-				buffer[(i/8)+(j*(epdWidth/8))] = byteToSend
-				byteToSend = 0x00
-			}
-		}
-	}
-
-	return buffer
 }
 
 func downloadFile(fullURLFile, localFilePath string) error {

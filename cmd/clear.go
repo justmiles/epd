@@ -47,7 +47,9 @@ func newDisplayService(dev string, init bool) (display.Service, error) {
 	}
 
 	if init {
-		local.HardwareInit()
+		if err := local.HardwareInit(); err != nil {
+			return nil, err
+		}
 	}
 
 	return local, nil
