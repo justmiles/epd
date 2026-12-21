@@ -177,7 +177,7 @@ const providerTypesDoc = "Types: " +
 	"weather {location (place name, ZIP or \"lat,lon\"), country (ISO code, optional), units (\"metric\" default or \"imperial\"), " +
 	"language (OpenWeatherMap only), backend (\"open-meteo\" default, no key; or \"openweathermap\" with secret api_key), days (1-5, default 3), " +
 	"cache_ttl (default \"10m\")}: normalized fields temperature, feels_like, high, low, humidity, wind_speed, wind_direction, conditions, " +
-	"icon (an icon: name, e.g. ![](icon:{{ .weather.icon }}){width=64}), is_day, units {temperature, wind_speed}, sunrise, sunset, location, " +
+	"icon (an icon: name, e.g. ![](icon:{{ .weather.icon }}){width=64}; or draw a whole card with ![](widget:weather?provider=NAME&size=300x150)), is_day, units {temperature, wind_speed}, sunrise, sunset, location, " +
 	"updated_at, daily [{date, high, low, icon, conditions, precip_probability}], stale, error."
 
 func providerMCPTools(c *core) []mcpTool {
