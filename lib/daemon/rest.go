@@ -24,6 +24,20 @@ func mountREST(mux *http.ServeMux, c *core) {
 		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
 	})
 
+	mux.HandleFunc("POST "+APIPrefix+"/screens/image", func(w http.ResponseWriter, r *http.Request) {
+		var in showImageInput
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			writeError(w, &argError{"invalid JSON body: " + err.Error()})
+			return
+		}
+		res, err := c.showImage(r.Context(), in)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
+	})
+
 	mux.HandleFunc("GET "+APIPrefix+"/status", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.status())
 	})

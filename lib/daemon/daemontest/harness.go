@@ -50,6 +50,7 @@ type config struct {
 	token         string
 	stateDir      string
 	clock         *clock.Fake
+	httpClient    *http.Client
 }
 
 // Option customises the harness.
@@ -67,6 +68,10 @@ func WithStateDir(dir string) Option { return func(c *config) { c.stateDir = dir
 // WithClock shares a fake clock, e.g. across a simulated restart.
 func WithClock(c *clock.Fake) Option { return func(cfg *config) { cfg.clock = c } }
 
+// WithHTTPClient sets the client the server uses for outbound fetches
+// (e.g. an httptest TLS server's Client() standing in for remote images).
+func WithHTTPClient(c *http.Client) Option { return func(cfg *config) { cfg.httpClient = c } }
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -83,10 +88,11 @@ func New(t testing.TB, opts ...Option) *Harness {
 	p := panel.NewFake(cfg.width, cfg.height)
 
 	srv, err := daemon.New(daemon.Options{
-		Panel:    p,
-		Clock:    cfg.clock,
-		StateDir: cfg.stateDir,
-		Token:    cfg.token,
+		Panel:      p,
+		Clock:      cfg.clock,
+		StateDir:   cfg.stateDir,
+		Token:      cfg.token,
+		HTTPClient: cfg.httpClient,
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)

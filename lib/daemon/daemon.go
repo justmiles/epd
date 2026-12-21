@@ -34,6 +34,8 @@ type Options struct {
 	StateDir string
 	// Token, when non-empty, is required as a bearer token on every request.
 	Token string
+	// HTTPClient fetches remote images; defaults to http.DefaultClient.
+	HTTPClient *http.Client
 }
 
 // Server is the display server.
@@ -56,7 +58,7 @@ func New(opts Options) (*Server, error) {
 	if err := os.MkdirAll(opts.StateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("daemon: state dir: %w", err)
 	}
-	c := &core{panel: opts.Panel, clock: opts.Clock}
+	c := &core{panel: opts.Panel, clock: opts.Clock, renderer: newRenderer(opts)}
 
 	mux := http.NewServeMux()
 	mountREST(mux, c)

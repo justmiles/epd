@@ -15,8 +15,9 @@ import (
 // takes a plain input struct and returns a plain result or one of the typed
 // errors below; adapters only translate.
 type core struct {
-	panel panel.Panel
-	clock clock.Clock
+	panel    panel.Panel
+	clock    clock.Clock
+	renderer *render.Renderer
 
 	mu      sync.Mutex // serializes panel writes and guards current
 	current *screen
@@ -88,10 +89,17 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 		return nil, &argError{"template is required"}
 	}
 	w, h := c.panel.Width(), c.panel.Height()
-	res, err := render.Markdown(in.Template, w, h)
+	res, err := c.renderer.Markdown(in.Template, w, h)
 	if err != nil {
-		return nil, err
+		return nil, contentError(err)
 	}
+	return c.push(res, in.Title, in.Source)
+}
+
+// push displays a rendered screen as a push. Every push tool (show_markdown,
+// show_image) goes through here.
+func (c *core) push(res *render.Result, title, source string) (*shown, error) {
+	w, h := c.panel.Width(), c.panel.Height()
 	if res.OverflowPx > 0 {
 		return nil, &overflowError{OverflowPx: res.OverflowPx, Width: w, Height: h, Preview: res.Preview}
 	}
@@ -107,8 +115,8 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	}
 	c.current = &screen{
 		kind:     kindPush,
-		title:    in.Title,
-		source:   in.Source,
+		title:    title,
+		source:   source,
 		pushedAt: c.clock.Now(),
 		frame:    res.Frame,
 	}
