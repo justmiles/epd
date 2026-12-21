@@ -273,7 +273,15 @@ devbox shell        # Activates the pinned Go toolchain
 
 - `lib/daemon/core.go` holds every operation once. `rest.go` and `mcp.go` are thin adapters over it. To add an operation: add a `core` method with a plain input struct, an `mcpTool` entry in `mcp.go` (routing-first description, read-only/destructive annotations), and a REST route in `rest.go`.
 - Error contract: `argError` is a caller mistake (REST 400, MCP protocol error). `overflowError` is REST 422 / MCP tool error, and both carry the preview PNG. Other errors are REST 500 / MCP tool error.
-- Test only through the public API, using the harness in `lib/daemon/daemontest`. `h := daemontest.New(t)` gives an in-process server with a fake panel (`h.Panel`), a fake clock (`h.Clock`), a temp state dir (`h.StateDir`), and the `h.REST(...)` / `h.MCP(t)` helpers. Options: `WithToken`, `WithPanelSize`, `WithStateDir` and `WithClock` (for restart tests).
+- Test only through the public API, using the harness in `lib/daemon/daemontest`. `h := daemontest.New(t)` gives an in-process server with a fake panel (`h.Panel`), a fake clock (`h.Clock`), a temp state dir (`h.StateDir`), and the `h.REST(...)` / `h.MCP(t)` helpers. Options: `WithToken`, `WithPanelSize`, `WithStateDir`, `WithClock` (for restart tests) and `WithHTTPClient` (point outbound fetches at an `httptest.NewTLSServer`).
+- Push tools: `show_markdown` (`POST /api/v1/screens/markdown`) and `show_image` (`POST /api/v1/screens/image`, `png` base64 or `url` https, `dither` default true). Both end in `core.push`. Image problems in content (`*render.ImageError`) are caller errors.
+
+### v2 renderer (`lib/render`, `lib/md-png`, `lib/icons`)
+
+- `render.New(opts...)` builds a `Renderer`; the daemon keeps one in `core.renderer` (built in `newRenderer` in `lib/daemon/core_image.go`). `Renderer.Markdown` renders GFM plus images and columns; `Renderer.Image` renders a full-screen PNG; `Renderer.Fetch` downloads https images (timeout, 8 MB limit, 15-minute cache).
+- Markdown images: `![alt](scheme:...){width=N}`. Built-in schemes: `icon:<name>` (`lib/icons`, `icons.Names()`), `https:`, `data:`. Add a scheme with `render.WithScheme("widget", fn)`, where `fn(render.ImageRequest) (image.Image, error)` gets the parsed URL (`URL.Opaque` is the name, `URL.Query()` the parameters), `Width` and `MaxWidth`. The image is drawn as returned and the page is thresholded, so return line art as is and pass photos through `render.Dither` (`render.FitWidth` sizes them).
+- Columns: `:::columns 2fr 1fr`, then `:::col` before each column, and a bare `:::` to close. A `:::` line inside a fenced code block in a column ends the column.
+- Rendering tests go through `render.Renderer` and compare frames with goldens in `lib/render/testdata/golden`. Regenerate only on purpose with `go test ./lib/render -run Golden -update`, and look at the PNGs before committing. Text in goldens uses whatever system fonts the test machine has (none in the dev container, so the gg fallback face), so text-bearing goldens can differ on a machine with DejaVu installed.
 
 ---
 
