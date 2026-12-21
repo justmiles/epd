@@ -69,6 +69,7 @@ func New(opts ...Option) *Renderer {
 	}
 	r.schemes = map[string]SchemeFunc{
 		"icon": iconScheme,
+		"data": dataScheme,
 	}
 	for _, o := range opts {
 		o(r)
