@@ -26,7 +26,7 @@ func newMCPHandler(c *core) http.Handler {
 		server.WithToolCapabilities(false),
 		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h, c.writer.minInterval)),
 	)
-	for _, t := range append(mcpTools(c, w, h), baselineMCPTools(c, w, h)...) {
+	for _, t := range append(append(mcpTools(c, w, h), baselineMCPTools(c, w, h)...), providerMCPTools(c)...) {
 		s.AddTool(t.tool, t.handler)
 	}
 	return server.NewStreamableHTTPServer(s)

@@ -11,7 +11,9 @@ import (
 const templateSyntax = "Templates are Go text/template producing GitHub Flavored Markdown, with Sprig functions plus " +
 	"where (where \"field\" value list), sortBy (sortBy \"field\" list, \"-field\" for descending), " +
 	"groupBy (groupBy \"field\" list -> [{key, items}]) and tz (now | tz \"Europe/Paris\"). " +
-	"Data: {{ .time.now }} (server timezone) and {{ .time.timezone }}. Bound list lengths (e.g. first 8) so content fits."
+	"Data: {{ .time.now }} (server timezone) and {{ .time.timezone }}, plus each provider instance by name ({{ .weather.temperature }}; " +
+	"see list_providers / get_provider_data), with {{ .providers.<name>.stale }} and .error when its last fetch failed. " +
+	"Bound list lengths (e.g. first 8) so content fits."
 
 // baselineMCPTools are the baseline tools (save, preview, activate, list,
 // delete). REST equivalents are under /api/v1/baselines.

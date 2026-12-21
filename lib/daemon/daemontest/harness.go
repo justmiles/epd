@@ -24,6 +24,7 @@ import (
 	"github.com/justmiles/epd/lib/clock"
 	"github.com/justmiles/epd/lib/daemon"
 	"github.com/justmiles/epd/lib/panel"
+	"github.com/justmiles/epd/lib/providers"
 	"github.com/mark3labs/mcp-go/client"
 	"github.com/mark3labs/mcp-go/client/transport"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -53,6 +54,7 @@ type config struct {
 	httpClient     *http.Client
 	minInterval    time.Duration
 	renderInterval time.Duration
+	endpoints      providers.Endpoints
 	refresh        daemon.RefreshTuning
 }
 
@@ -87,6 +89,12 @@ func WithRefreshTuning(t daemon.RefreshTuning) Option { return func(c *config) {
 // (default daemon.DefaultRenderInterval).
 func WithRenderInterval(d time.Duration) Option { return func(c *config) { c.renderInterval = d } }
 
+// WithProviderEndpoints points the weather backends (Open-Meteo forecast
+// and geocoding, OpenWeatherMap) at test servers.
+func WithProviderEndpoints(e providers.Endpoints) Option {
+	return func(c *config) { c.endpoints = e }
+}
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -112,6 +120,8 @@ func New(t testing.TB, opts ...Option) *Harness {
 		RenderInterval: cfg.renderInterval,
 		Refresh:        cfg.refresh,
 		SkipFsync:      true,
+		// Never reach real services from tests: unset endpoints fail fast.
+		ProviderEndpoints: withUnreachable(cfg.endpoints),
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
@@ -128,6 +138,18 @@ func New(t testing.TB, opts ...Option) *Harness {
 		URL:      ts.URL,
 		Token:    cfg.token,
 	}
+}
+
+// unreachable is a base URL that refuses connections immediately.
+const unreachable = "http://127.0.0.1:1"
+
+func withUnreachable(e providers.Endpoints) providers.Endpoints {
+	for _, f := range []*string{&e.OpenMeteo, &e.Geocoding, &e.OpenWeatherMap} {
+		if *f == "" {
+			*f = unreachable
+		}
+	}
+	return e
 }
 
 // Response is a fully read HTTP response.

@@ -9,6 +9,7 @@ import (
 
 	"github.com/justmiles/epd/lib/clock"
 	"github.com/justmiles/epd/lib/panel"
+	"github.com/justmiles/epd/lib/providers"
 	"github.com/justmiles/epd/lib/render"
 )
 
@@ -31,6 +32,7 @@ type core struct {
 	// Baselines (baseline.go).
 	loc            *time.Location        // server timezone for templates
 	sources        map[string]dataSource // template data by name (pipeline.go)
+	providers      *providers.Registry   // configured provider instances (providers.go)
 	baselines      baselineRecord
 	goodFrame      *panel.Frame // last good render of the active baseline
 	baselineGen    int          // bumped whenever the active baseline changes

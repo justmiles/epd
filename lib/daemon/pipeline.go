@@ -18,8 +18,10 @@ import (
 // network I/O.
 //
 // Template data is a map keyed by data source (provider instance) name:
-// {{ .time.now }}, {{ .weather.temp }}. A source plugs in by implementing
-// dataSource and being added to c.sources under its name.
+// {{ .time.now }}, {{ .weather.temperature }}. Built-in sources implement
+// dataSource and live in c.sources; configured providers (http_json,
+// weather) come from c.providers (lib/providers), which also adds
+// {{ .providers.<name>.stale }} / .error / .fetched_at.
 
 // dataSource supplies the value templates see under its name. An error
 // fails the render (a baseline keeps its last good frame).
@@ -56,12 +58,16 @@ const missingValue = "<no value>"
 // not as an error; callers decide whether it is fatal.
 func (c *core) renderTemplate(src string) (*renderOutput, error) {
 	now := c.now()
-	data, err := c.templateData(now)
+	data, providerWarnings, err := c.templateData(now)
 	if err != nil {
 		return nil, err
 	}
 	md, err := tmpl.Execute(src, data, tmpl.Options{Now: func() time.Time { return now }})
 	if err != nil {
+		if len(providerWarnings) > 0 {
+			// A template failing on missing data is usually a provider failing.
+			err = fmt.Errorf("%w (%s)", err, strings.Join(providerWarnings, "; "))
+		}
 		return nil, &templateError{err}
 	}
 	w, h := c.panel.Width(), c.panel.Height()
@@ -69,7 +75,7 @@ func (c *core) renderTemplate(src string) (*renderOutput, error) {
 	if err != nil {
 		return nil, contentError(err)
 	}
-	out := &renderOutput{Result: res}
+	out := &renderOutput{Result: res, Warnings: providerWarnings}
 	if strings.Contains(md, missingValue) {
 		out.Warnings = append(out.Warnings, fmt.Sprintf(
 			"the template referenced a missing value, shown as %q; check provider names and field names", missingValue))
@@ -83,8 +89,28 @@ func (c *core) renderTemplate(src string) (*renderOutput, error) {
 // now is the current time in the server timezone.
 func (c *core) now() time.Time { return c.clock.Now().In(c.loc) }
 
-// templateData collects every source's data, keyed by source name.
-func (c *core) templateData(now time.Time) (map[string]any, error) {
+// templateData collects every source's data, keyed by source name:
+// built-in sources (c.sources) plus configured providers (c.providers).
+// Provider fetch failures are not errors: the registry serves cached data
+// with stale/error flags and they come back as warnings.
+func (c *core) templateData(now time.Time) (map[string]any, []string, error) {
+	data, err := c.builtinData(now)
+	if err != nil {
+		return nil, nil, err
+	}
+	var warnings []string
+	if c.providers != nil {
+		pd, w := c.providers.TemplateData(now)
+		for k, v := range pd {
+			data[k] = v
+		}
+		warnings = w
+	}
+	return data, warnings, nil
+}
+
+// builtinData collects the built-in sources' data.
+func (c *core) builtinData(now time.Time) (map[string]any, error) {
 	c.mu.Lock()
 	names := make([]string, 0, len(c.sources))
 	sources := make(map[string]dataSource, len(c.sources))
