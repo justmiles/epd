@@ -79,6 +79,26 @@ func TestColumnsUseFractionalWidths(t *testing.T) {
 	}
 }
 
+func TestColumnsGapSetsTheSpaceBetweenColumns(t *testing.T) {
+	r := render.New()
+	md := ":::columns 256fr 543fr gap=1\n:::col invert\nleft\n:::col\n![b](icon:check){width=16}\n:::\n"
+
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 800px, one 1px gap: the inverted column fills x 0..255, x=256 stays
+	// white and the second column starts at 257.
+	if !res.Frame.Black(255, 470) || res.Frame.Black(256, 470) {
+		t.Fatalf("want black through x=255 and a 1px white gap at x=256")
+	}
+	second := inkIn(res.Frame, image.Rect(256, 0, 800, 480))
+	if second.Min.X < 257 || second.Min.X > 260 { // icon art has ~2px padding
+		t.Fatalf("second column ink starts at x=%d, want about 257", second.Min.X)
+	}
+}
+
 func TestColumnsDefaultToEqualWidths(t *testing.T) {
 	r := render.New()
 	md := ":::columns\n:::col\n![a](icon:cross){width=16}\n:::col\n![b](icon:check){width=16}\n:::\n"

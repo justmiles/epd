@@ -1,6 +1,7 @@
 package widgets
 
 import (
+	"math"
 	"sync"
 
 	"github.com/fogleman/gg"
@@ -61,6 +62,16 @@ func ellipsize(dc *gg.Context, s string, maxW float64) string {
 		}
 	}
 	return ""
+}
+
+// rule draws the horizontal separator every widget uses: inset 4% from each
+// side and a whole number of pixels thick (2 px at the usual ~256 px widths),
+// on a pixel row so 1-bit conversion keeps it crisp. y is its top edge.
+func rule(dc *gg.Context, W, y float64) {
+	lw := math.Max(1, math.Round(W/128))
+	y = math.Round(y)
+	dc.DrawRectangle(math.Round(W*0.04), y, math.Round(W*0.92), lw)
+	dc.Fill()
 }
 
 func black(dc *gg.Context) { dc.SetRGB(0, 0, 0) }

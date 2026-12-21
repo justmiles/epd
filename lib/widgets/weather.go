@@ -22,7 +22,11 @@ const defaultWeatherProvider = "weather"
 // data gets a reverse-video "stale" footer; no data at all gets a warning
 // card with the provider's error.
 //
-// Params: provider=<instance name> (default "weather").
+// The footer reads "last updated <time>" and is pinned to the widget's
+// bottom; the separator above it matches the date widget's rule.
+//
+// Params: provider=<instance name> (default "weather"); location=false hides
+// the location name (the time is then centred).
 func drawWeather(o Options, q url.Values, s size) (image.Image, error) {
 	name := q.Get("provider")
 	if name == "" {
@@ -43,9 +47,14 @@ func drawWeather(o Options, q url.Values, s size) (image.Image, error) {
 	W, H := float64(s.W), float64(s.H)
 	dc := gg.NewContext(s.W, s.H)
 	black(dc)
-	pad := math.Max(2, math.Round(H*0.03))
-	footH := math.Round(H * 0.17)
-	mainH := H - footH - pad
+	// The card is laid out at most 0.6x its width tall; a taller widget keeps
+	// the card at the top and pins the footer to the bottom (e.g. to fill a
+	// sidebar down to the panel's edge).
+	cardH := math.Min(H, W*0.6)
+	pad := math.Max(2, math.Round(cardH*0.03))
+	footH := math.Round(cardH * 0.17)
+	mainH := cardH - footH - pad
+	showLocation := q.Get("location") != "false"
 
 	if rep.Data == nil {
 		drawUnavailable(dc, name, rep.Error, W, H, pad)
@@ -90,17 +99,19 @@ func drawWeather(o Options, q url.Values, s size) (image.Image, error) {
 		white(dc)
 		msg := "Stale"
 		if updated != "" {
-			msg += " - updated " + updated
+			msg += " - last updated " + updated
 		}
 		dc.DrawStringAnchored(ellipsize(dc, msg, W-2*pad), W/2, fy+footH/2, 0.5, 0.35)
 		return dc.Image(), nil
 	}
-	dc.SetLineWidth(1)
-	dc.DrawLine(0, fy+0.5, W, fy+0.5)
-	dc.Stroke()
+	rule(dc, W, fy)
 	right := ""
 	if updated != "" {
-		right = "updated " + updated
+		right = "last updated " + updated
+	}
+	if !showLocation {
+		dc.DrawStringAnchored(ellipsize(dc, right, W-2*pad), W/2, fy+footH/2+1, 0.5, 0.35)
+		return dc.Image(), nil
 	}
 	rw, _ := dc.MeasureString(right)
 	dc.DrawStringAnchored(ellipsize(dc, d.Location, W-3*pad-rw), pad, fy+footH/2+1, 0, 0.35)

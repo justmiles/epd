@@ -28,9 +28,6 @@ func drawDate(o Options, _ url.Values, s size) (image.Image, error) {
 	fitFont(dc, false, H*0.19, W-8, month)
 	dc.DrawStringAnchored(month, W/2, H*0.80, 0.5, 0.35)
 
-	lw := max(1, H/110)
-	dc.SetLineWidth(lw)
-	dc.DrawLine(W*0.04, H*0.94, W*0.96, H*0.94)
-	dc.Stroke()
+	rule(dc, W, H*0.94)
 	return dc.Image(), nil
 }

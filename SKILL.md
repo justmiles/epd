@@ -93,6 +93,8 @@ tables, task lists, bold/italic/strikethrough, inline code).
   instance name (`{{ .weather.temperature }}`). A failing provider keeps its
   last data and sets `{{ .providers.NAME.stale }}` / `.error`.
 - Columns: `:::columns 1fr 2fr`, `:::col` before each column, `:::` to close.
+  Add `gap=N` for the space between columns in px (default 16), e.g.
+  `:::columns 256fr 543fr gap=1`.
   `:::col invert` draws that column white on black, solid down to the page
   bottom (a side panel); put widgets in it without `invert=true`.
 - Images: `![alt](SRC){width=N}`. `SRC` is `icon:NAME`, `https://...`,
@@ -114,7 +116,7 @@ Wider than its column, a widget scales down to fit.
 | `clock` (time + date) | 260x120 | `format=12h\|24h` |
 | `date` (weekday, big day, month year) | 240x220 | |
 | `text` (message as large as fits, wrapped) | 760x300 | `text=` (use `{{ urlquery $msg }}`), `bold=false` |
-| `weather` (current conditions card) | 300x150 | `provider=NAME` (default `weather`) |
+| `weather` (current conditions card) | 300x150 | `provider=NAME` (default `weather`); `location=false` hides the city. Taller than 0.6x its width, the card stays on top and the "last updated" footer pins to the bottom |
 
 ## Providers
 

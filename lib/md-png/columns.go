@@ -23,6 +23,8 @@ import (
 //
 // ":::col" starts the next column and a bare ":::" closes the block.
 // Widths are fractions ("2fr" or "2"); missing fractions default to 1.
+// "gap=N" sets the space between columns in pixels (default 16), e.g.
+// ":::columns 256fr 543fr gap=1".
 // Content before the first ":::col" belongs to the first column. A line
 // starting with ":::" inside a fenced code block in a column still ends the
 // column (known limitation).
@@ -40,6 +42,7 @@ var (
 type Columns struct {
 	ast.BaseBlock
 	Fractions []float64
+	Gap       float64 // pixels between columns; set by "gap=N", default columnGutter
 }
 
 // Kind implements ast.Node.
@@ -93,8 +96,14 @@ func (columnsParser) Open(_ ast.Node, reader text.Reader, _ parser.Context) (ast
 	if !ok || (args != "" && args[0] != ' ' && args[0] != '\t') {
 		return nil, parser.NoChildren
 	}
-	n := &Columns{}
+	n := &Columns{Gap: columnGutter}
 	for _, f := range strings.Fields(args) {
+		if g, ok := strings.CutPrefix(f, "gap="); ok {
+			if v, err := strconv.ParseFloat(g, 64); err == nil && v >= 0 {
+				n.Gap = v
+			}
+			continue
+		}
 		v, err := strconv.ParseFloat(strings.TrimSuffix(f, "fr"), 64)
 		if err != nil || v <= 0 {
 			v = 1
@@ -201,7 +210,7 @@ func (r *renderer) renderColumns(n *Columns, dc *gg.Context, contentWidth float6
 		sum += fr[i]
 	}
 	indent := float64(r.listDepth)*20 + float64(r.blockquote)*20
-	avail := contentWidth - indent - columnGutter*float64(len(cols)-1)
+	avail := contentWidth - indent - n.Gap*float64(len(cols)-1)
 
 	left, top := r.left, r.top
 	listDepth, blockquote, listIndex := r.listDepth, r.blockquote, r.listIndex
@@ -217,7 +226,7 @@ func (r *renderer) renderColumns(n *Columns, dc *gg.Context, contentWidth float6
 			r.inverted = append(r.inverted, image.Rect(int(x), int(startY), int(x+w+0.5), 0))
 		}
 		bottom = max(bottom, r.y)
-		x += w + columnGutter
+		x += w + n.Gap
 	}
 	r.left, r.top = left, top
 	r.listDepth, r.blockquote, r.listIndex = listDepth, blockquote, listIndex

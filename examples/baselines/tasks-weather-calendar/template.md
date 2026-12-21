@@ -32,13 +32,13 @@
 {{- /* Priority first (urgent on top), then due date; unset values last. */ -}}
 {{- $active = $active | sortBy "due_date" | sortBy "-priority" -}}
 
-:::columns 8fr 17fr
+:::columns 256fr 543fr gap=1
 :::col invert
 ![](widget:date?size=256x230)
 
-![](widget:weather?provider=weather&size=256x150)
+![](widget:weather?provider=weather&location=false&size=256x234)
 :::col
-![]({{ printf "widget:text?size=544x56&bold=false&invert=true&text=%s" (urlquery $header) }})
+![]({{ printf "widget:text?size=543x56&bold=false&invert=true&text=%s" (urlquery $header) }})
 
 {{ if not $active -}}
 _No active tasks._
