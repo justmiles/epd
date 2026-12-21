@@ -108,6 +108,7 @@ func New(opts Options) (*Server, error) {
 		// Start anyway: a server that cannot restore is still useful.
 		logf("%v", err)
 	}
+	c.applySchedule()
 	c.startTicks()
 
 	mux := http.NewServeMux()

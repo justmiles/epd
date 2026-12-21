@@ -22,6 +22,14 @@ type statusBody struct {
 		Error      string     `json:"error"`
 		ErrorAt    *time.Time `json:"error_at"`
 	} `json:"baseline"`
+	Schedule *struct {
+		CurrentRule *int       `json:"current_rule"`
+		Baseline    string     `json:"baseline"`
+		NextChange  *time.Time `json:"next_change"`
+		ManualHold  bool       `json:"manual_hold"`
+		HoldUntil   *time.Time `json:"hold_until"`
+		Error       string     `json:"error"`
+	} `json:"schedule"`
 	Panel struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`

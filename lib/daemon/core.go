@@ -38,6 +38,14 @@ type core struct {
 	baselineGen    int          // bumped whenever the active baseline changes
 	renderInterval time.Duration
 	tick           clock.Timer
+
+	// Schedule (schedule.go).
+	sched      scheduleRecord
+	schedTimer clock.Timer
+	schedGen   int    // bumped whenever the schedule or timezone changes
+	schedErr   string // last failed scheduled switch
+
+	settings settingsRecord // values set through the API (settings.go)
 }
 
 func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval, renderInterval time.Duration, loc *time.Location, tuning RefreshTuning) *core {
@@ -75,6 +83,8 @@ type status struct {
 	// Baseline is the active baseline (shown when Kind is "baseline", and
 	// whenever a push expires), with its last render error, if any.
 	Baseline *baselineStatus `json:"baseline,omitempty"`
+	// Schedule is the schedule state; omitted when no schedule is set.
+	Schedule *scheduleStatus `json:"schedule,omitempty"`
 	Panel    panelInfo       `json:"panel"`
 }
 
@@ -174,6 +184,7 @@ func (c *core) statusLocked() status {
 		}
 		st.Baseline = &baselineStatus{Name: b.Active, RenderedAt: b.RenderedAt, Error: b.Error, ErrorAt: b.ErrorAt}
 	}
+	st.Schedule = c.scheduleStatusLocked()
 	return st
 }
 

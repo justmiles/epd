@@ -26,7 +26,9 @@ func newMCPHandler(c *core) http.Handler {
 		server.WithToolCapabilities(false),
 		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h, c.writer.minInterval)),
 	)
-	for _, t := range append(append(mcpTools(c, w, h), baselineMCPTools(c, w, h)...), providerMCPTools(c)...) {
+	tools := append(mcpTools(c, w, h), baselineMCPTools(c, w, h)...)
+	tools = append(tools, providerMCPTools(c)...)
+	for _, t := range append(tools, scheduleMCPTools(c)...) {
 		s.AddTool(t.tool, t.handler)
 	}
 	return server.NewStreamableHTTPServer(s)
@@ -179,6 +181,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			tool: mcp.NewTool("get_status",
 				mcp.WithDescription(
 					"Use this before changing the display, to learn what is showing (kind none|push|clear, title, source, pushed_at, expires_at, history_id) "+
+						"the active baseline, the schedule state (current rule, next change, manual hold) "+
 						"and the panel's width and height in pixels. Size content from these dimensions rather than assuming them."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithOpenWorldHintAnnotation(false),
