@@ -216,6 +216,7 @@ func (c *core) restore() error {
 	if c.baselines.Baselines == nil {
 		c.baselines.Baselines = map[string]baselineDef{}
 	}
+	c.restoreScheduleLocked()
 	if id := c.baselines.Frame; id != "" {
 		f, err := c.store.frame(id)
 		if err != nil {
@@ -229,6 +230,12 @@ func (c *core) restore() error {
 		return err
 	}
 	if rec.Kind == kindNone || (rec.ExpiresAt != nil && !c.clock.Now().Before(*rec.ExpiresAt)) {
+		if c.scheduledSwitchLocked() != "" {
+			// The schedule moved on while the server was down: leave the
+			// panel for applySchedule rather than flash the stale baseline.
+			c.current = nil
+			return c.persistLocked()
+		}
 		c.showBaselineLocked()
 		return nil
 	}
@@ -253,6 +260,9 @@ func (c *core) close() {
 	}
 	if c.tick != nil {
 		c.tick.Stop()
+	}
+	if c.schedTimer != nil {
+		c.schedTimer.Stop()
 	}
 	c.writer.stop()
 }
