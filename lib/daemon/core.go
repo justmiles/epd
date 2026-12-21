@@ -24,6 +24,7 @@ type core struct {
 	expiry  clock.Timer
 	writer  *panelWriter
 	store   *store
+	history historyRecord
 	closed  bool
 }
 
@@ -51,6 +52,7 @@ type status struct {
 	Source    string     `json:"source,omitempty"`
 	PushedAt  *time.Time `json:"pushed_at,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	HistoryID string     `json:"history_id,omitempty"`
 	Panel     panelInfo  `json:"panel"`
 }
 
@@ -112,13 +114,10 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.showLocked(&screen{
-		kind:     kindPush,
-		title:    in.Title,
-		source:   in.Source,
-		pushedAt: c.clock.Now(),
-		frame:    res.Frame,
-	}, ttl); err != nil {
+	if err := c.pushLocked(
+		rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template},
+		&screen{pushedAt: c.clock.Now(), frame: res.Frame}, ttl,
+	); err != nil {
 		return nil, err
 	}
 	return &shown{Status: c.statusLocked(), PNG: pngData}, nil
@@ -134,7 +133,7 @@ func (c *core) statusLocked() status {
 	st := status{Kind: kindNone, Panel: panelInfo{Width: c.panel.Width(), Height: c.panel.Height()}}
 	if s := c.current; s != nil {
 		at := s.pushedAt
-		st.Kind, st.Title, st.Source, st.PushedAt, st.ExpiresAt = s.kind, s.title, s.source, &at, s.expiresAt
+		st.Kind, st.Title, st.Source, st.PushedAt, st.ExpiresAt, st.HistoryID = s.kind, s.title, s.source, &at, s.expiresAt, s.historyID
 	}
 	return st
 }

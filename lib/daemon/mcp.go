@@ -93,6 +93,42 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			},
 		},
 		{
+			tool: mcp.NewTool("list_history",
+				mcp.WithDescription(fmt.Sprintf(
+					"Use this to find a screen shown earlier, e.g. to put it back with reshow. "+
+						"Lists the last %d rendered screens, newest first, with id, kind, source, title and time.", historySize)),
+				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithOpenWorldHintAnnotation(false),
+			),
+			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return mcpJSON(c.listHistory())
+			},
+		},
+		{
+			tool: mcp.NewTool("reshow",
+				mcp.WithDescription(
+					"Use this to put an earlier screen back exactly as it was, by its list_history id. "+
+						"Shows the stored image unchanged (nothing is re-rendered) and replaces whatever is showing. "+
+						"Returns the image."),
+				mcp.WithString("id", mcp.Required(), mcp.Description("History entry id from list_history.")),
+				ttlParam(),
+				mcp.WithReadOnlyHintAnnotation(false),
+				mcp.WithDestructiveHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(false),
+			),
+			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				id, err := req.RequireString("id")
+				if err != nil {
+					return nil, fmt.Errorf("reshow: %w", err)
+				}
+				res, err := c.reshow(reshowInput{ID: id, TTL: req.GetArguments()["ttl"]})
+				if err != nil {
+					return mcpError(err)
+				}
+				return mcpWithImage(res.Status, res.PNG)
+			},
+		},
+		{
 			tool: mcp.NewTool("get_status",
 				mcp.WithDescription(
 					"Use this before changing the display, to learn what is showing (kind, title, source, pushed_at) "+

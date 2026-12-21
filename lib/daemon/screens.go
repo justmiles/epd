@@ -29,6 +29,7 @@ type screen struct {
 	expiresAt *time.Time
 	frame     *panel.Frame
 	frameID   string // id of frame in the store
+	historyID string // history entry this screen shows, if any
 }
 
 // Screen kinds reported by get_status.
@@ -165,18 +166,27 @@ type screenRecord struct {
 	Source    string     `json:"source,omitempty"`
 	PushedAt  time.Time  `json:"pushed_at"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	HistoryID string     `json:"history_id,omitempty"`
 	Frame     string     `json:"frame,omitempty"`
 }
 
-// persistLocked writes the current screen and drops unreferenced frames.
+// persistLocked writes the current screen and history, then drops unreferenced frames.
 // Caller holds c.mu.
 func (c *core) persistLocked() error {
 	rec := screenRecord{Kind: kindNone}
 	keep := map[string]bool{}
 	if s := c.current; s != nil {
 		rec = screenRecord{Kind: s.kind, Title: s.title, Source: s.source,
-			PushedAt: s.pushedAt, ExpiresAt: s.expiresAt, Frame: s.frameID}
+			PushedAt: s.pushedAt, ExpiresAt: s.expiresAt, HistoryID: s.historyID, Frame: s.frameID}
 		keep[s.frameID] = true
+	}
+	for _, e := range c.history.Entries {
+		keep[e.Frame] = true
+	}
+	// History first: a crash between the two writes leaves a history that
+	// already lists the new screen, never a screen missing from history.
+	if err := c.store.writeJSON(historyFile, c.history); err != nil {
+		return err
 	}
 	if err := c.store.writeJSON(screenFile, rec); err != nil {
 		return err
@@ -193,6 +203,10 @@ func (c *core) persistLocked() error {
 func (c *core) restore() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if _, err := c.store.readJSON(historyFile, &c.history); err != nil {
+		logf("restore history: %v", err)
+		c.history = historyRecord{}
+	}
 	var rec screenRecord
 	ok, err := c.store.readJSON(screenFile, &rec)
 	if err != nil || !ok {
@@ -208,7 +222,7 @@ func (c *core) restore() error {
 		return fmt.Errorf("restore screen: %w", err)
 	}
 	c.current = &screen{kind: rec.Kind, title: rec.Title, source: rec.Source,
-		pushedAt: rec.PushedAt, expiresAt: rec.ExpiresAt, frame: f, frameID: rec.Frame}
+		pushedAt: rec.PushedAt, expiresAt: rec.ExpiresAt, frame: f, frameID: rec.Frame, historyID: rec.HistoryID}
 	c.armExpiryLocked()
 	return c.writePanelLocked(f)
 }
