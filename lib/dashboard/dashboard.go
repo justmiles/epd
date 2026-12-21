@@ -16,6 +16,7 @@ import (
 	"github.com/golang/freetype/truetype"
 	epd "github.com/justmiles/epd/lib/epd7in5v2"
 	mdpng "github.com/justmiles/epd/lib/md-png"
+	"github.com/justmiles/epd/lib/panel"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
@@ -28,7 +29,7 @@ const (
 type Dashboard struct {
 	// Configure EPD
 	Device     string
-	EPDService *epd.EPD
+	EPDService *epd.Panel
 
 	// WeatherAPI
 	weatherAPIOptions *WeatherAPIOptions
@@ -57,7 +58,7 @@ func NewDashboard(opts ...Options) (*Dashboard, error) {
 			return nil, fmt.Errorf("Device %s is not supported", d.Device)
 		}
 
-		d.EPDService, err = epd.NewRaspberryPiHat()
+		d.EPDService, err = epd.NewPanel()
 		if err != nil {
 			return nil, err
 		}
@@ -209,7 +210,9 @@ func (d *Dashboard) DisplayImage(filePath string) error {
 	}
 
 	buf := d.convertImage(img)
-	d.EPDService.Display(buf)
+	if err := d.EPDService.Refresh(&panel.Frame{Width: d.EPDService.Width(), Height: d.EPDService.Height(), Bits: buf}); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -217,7 +220,7 @@ func (d *Dashboard) DisplayImage(filePath string) error {
 func (d *Dashboard) DisplayText(text string) error {
 
 	// Create new logo context
-	dc := gg.NewContext(d.EPDService.Width, d.EPDService.Height)
+	dc := gg.NewContext(d.EPDService.Width(), d.EPDService.Height())
 
 	// Set Background Color
 	dc.SetRGB(1, 1, 1)
@@ -229,7 +232,7 @@ func (d *Dashboard) DisplayText(text string) error {
 	dc.Fill()
 	dc.SetRGB(0, 0, 0)
 
-	maxWidth, maxHeight := float64(d.EPDService.Width), float64(d.EPDService.Height)
+	maxWidth, maxHeight := float64(d.EPDService.Width()), float64(d.EPDService.Height())
 
 	fontSize, measuredHeight, err := fitTextToArea(dc, text, maxWidth, maxHeight)
 	if err != nil {
@@ -239,7 +242,9 @@ func (d *Dashboard) DisplayText(text string) error {
 	dc.DrawStringWrapped(text, 0, (maxHeight-measuredHeight)/2-(fontSize/4), 0, 0, maxWidth, 1, gg.AlignCenter)
 	buf := d.convertImage(dc.Image())
 
-	d.EPDService.Display(buf)
+	if err := d.EPDService.Refresh(&panel.Frame{Width: d.EPDService.Width(), Height: d.EPDService.Height(), Bits: buf}); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -334,12 +339,12 @@ func (d *Dashboard) getImageFromFilePath(filePath string) (image.Image, error) {
 	}
 
 	// Rotate if necessary
-	if img.Bounds().Max.X == d.EPDService.Height && img.Bounds().Max.Y == d.EPDService.Width {
+	if img.Bounds().Max.X == d.EPDService.Height() && img.Bounds().Max.Y == d.EPDService.Width() {
 		img = imaging.Rotate90(img)
 	}
 
 	// Resize the image to match current dimensions
-	img = imaging.Resize(img, d.EPDService.Width, d.EPDService.Height, imaging.Lanczos)
+	img = imaging.Resize(img, d.EPDService.Width(), d.EPDService.Height(), imaging.Lanczos)
 
 	// GreyScale the image
 	img = imaging.Grayscale(img)
@@ -354,10 +359,10 @@ func (d *Dashboard) convertImage(img image.Image) []byte {
 	var byteToSend byte = 0x00
 	var bgColor = 1
 
-	buffer := bytes.Repeat([]byte{byteToSend}, (d.EPDService.Width/8)*d.EPDService.Height)
+	buffer := bytes.Repeat([]byte{byteToSend}, (d.EPDService.Width()/8)*d.EPDService.Height())
 
-	for j := 0; j < d.EPDService.Height; j++ {
-		for i := 0; i < d.EPDService.Width; i++ {
+	for j := 0; j < d.EPDService.Height(); j++ {
+		for i := 0; i < d.EPDService.Width(); i++ {
 			bit := bgColor
 
 			if i < img.Bounds().Dx() && j < img.Bounds().Dy() {
@@ -369,7 +374,7 @@ func (d *Dashboard) convertImage(img image.Image) []byte {
 			}
 
 			if i%8 == 7 {
-				buffer[(i/8)+(j*(d.EPDService.Width/8))] = byteToSend
+				buffer[(i/8)+(j*(d.EPDService.Width()/8))] = byteToSend
 				byteToSend = 0x00
 			}
 		}

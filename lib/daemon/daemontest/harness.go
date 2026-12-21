@@ -53,6 +53,7 @@ type config struct {
 	httpClient     *http.Client
 	minInterval    time.Duration
 	renderInterval time.Duration
+	refresh        daemon.RefreshTuning
 }
 
 // Option customises the harness.
@@ -77,6 +78,10 @@ func WithHTTPClient(c *http.Client) Option { return func(cfg *config) { cfg.http
 // WithMinInterval sets the minimum time between panel writes (default
 // daemon.DefaultMinInterval).
 func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInterval = d } }
+
+// WithRefreshTuning sets the partial/full refresh tuning (zero fields take
+// daemon.DefaultRefreshTuning).
+func WithRefreshTuning(t daemon.RefreshTuning) Option { return func(c *config) { c.refresh = t } }
 
 // WithRenderInterval sets how often the active baseline is re-rendered
 // (default daemon.DefaultRenderInterval).
@@ -105,6 +110,7 @@ func New(t testing.TB, opts ...Option) *Harness {
 		HTTPClient:     cfg.httpClient,
 		MinInterval:    cfg.minInterval,
 		RenderInterval: cfg.renderInterval,
+		Refresh:        cfg.refresh,
 		SkipFsync:      true,
 	})
 	if err != nil {

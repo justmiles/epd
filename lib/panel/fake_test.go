@@ -1,6 +1,7 @@
 package panel_test
 
 import (
+	"image"
 	"testing"
 
 	"github.com/justmiles/epd/lib/panel"
@@ -64,5 +65,40 @@ func TestFakeTracksSleepAndInit(t *testing.T) {
 	_ = fake.Init()
 	if fake.Asleep() {
 		t.Fatal("expected awake after Init")
+	}
+}
+
+func TestFakeRecordsPartialRefreshesWithTheirRegion(t *testing.T) {
+	fake := panel.NewFake(16, 4)
+	f := panel.NewFrame(16, 4)
+	f.Bits[2] = 0x80 // pixel (0,1)
+	region := image.Rect(0, 1, 8, 2)
+
+	if err := fake.RefreshPartial(f, region); err != nil {
+		t.Fatal(err)
+	}
+
+	got := fake.Writes()
+	if len(got) != 1 || got[0].Mode != panel.Partial || got[0].Region != region {
+		t.Fatalf("writes = %+v, want one partial of %v", got, region)
+	}
+	if !got[0].Frame.Black(0, 1) {
+		t.Fatal("partial write should record the whole new frame")
+	}
+	if panel.Partial.String() != "partial" {
+		t.Fatalf("Partial.String() = %q", panel.Partial.String())
+	}
+}
+
+func TestFakeRejectsPartialRegionsOutsideThePanel(t *testing.T) {
+	fake := panel.NewFake(16, 4)
+
+	for _, r := range []image.Rectangle{image.Rect(0, 0, 17, 1), image.Rect(0, 0, 0, 0)} {
+		if err := fake.RefreshPartial(panel.NewFrame(16, 4), r); err == nil {
+			t.Fatalf("expected error for region %v", r)
+		}
+	}
+	if len(fake.Writes()) != 0 {
+		t.Fatal("rejected partial should not be recorded")
 	}
 }

@@ -92,7 +92,7 @@ func (c *core) refreshSlotLocked() {
 	if last := c.writer.latest(); last != nil && bytes.Equal(last.Bits, f.Bits) {
 		return
 	}
-	if err := c.writePanelLocked(f); err != nil {
+	if err := c.writePanelLocked(f, refreshAuto); err != nil {
 		logf("show baseline: %v", err)
 	}
 }
