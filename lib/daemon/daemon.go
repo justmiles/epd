@@ -17,6 +17,7 @@ import (
 
 	"github.com/justmiles/epd/lib/clock"
 	"github.com/justmiles/epd/lib/panel"
+	"github.com/justmiles/epd/lib/providers"
 )
 
 // MCPPath is where the MCP Streamable HTTP endpoint is mounted.
@@ -49,6 +50,9 @@ type Options struct {
 	// SkipFsync skips fsync on state writes. Writes stay atomic against a
 	// process crash but not a power cut. For tests only.
 	SkipFsync bool
+	// ProviderEndpoints overrides the weather upstreams (tests point them
+	// at httptest servers). Zero fields use the public services.
+	ProviderEndpoints providers.Endpoints
 }
 
 // Server is the display server.
@@ -86,6 +90,17 @@ func New(opts Options) (*Server, error) {
 	}
 	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.RenderInterval, opts.Location)
 	c.renderer = newRenderer(opts)
+	reg, err := providers.Open(opts.StateDir, providers.Options{
+		HTTPClient: opts.HTTPClient,
+		Endpoints:  opts.ProviderEndpoints,
+		Reserved:   []string{"time"},
+		SkipFsync:  opts.SkipFsync,
+		Logf:       logf,
+	})
+	if err != nil {
+		logf("restore providers: %v", err)
+	}
+	c.providers = reg
 	if err := c.restore(); err != nil {
 		// Start anyway: a server that cannot restore is still useful.
 		logf("%v", err)
@@ -94,6 +109,7 @@ func New(opts Options) (*Server, error) {
 
 	mux := http.NewServeMux()
 	mountREST(mux, c)
+	mountProviderREST(mux, c)
 	mux.Handle(MCPPath, newMCPHandler(c))
 
 	return &Server{core: c, handler: requireToken(opts.Token, mux)}, nil
