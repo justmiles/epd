@@ -78,7 +78,8 @@ func baselineMCPTools(c *core, w, h int) []mcpTool {
 					"Use this to make a saved baseline the default screen and show it now, replacing whatever is showing "+
 						"(including a push). It re-renders every %s (the panel only updates when the image changed); pushes that expire return to it. "+
 						"If a later re-render fails, the last good screen stays up with a small \"!\" in the corner and get_status reports the error. "+
-						"A baseline that fails to render now is not activated. Returns the rendered image.", c.renderInterval)),
+						"A baseline that fails to render now is not activated. With a schedule (set_schedule) this is a manual hold "+
+						"that lasts until the next schedule boundary. Returns the rendered image.", c.renderInterval)),
 				nameParam("Name of a saved baseline (see list_baselines)."),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
