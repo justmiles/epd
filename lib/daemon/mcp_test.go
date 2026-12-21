@@ -95,6 +95,12 @@ func TestMCPToolDescriptionsGuideRoutingAndAnnotateReadOnly(t *testing.T) {
 		"render_preview": true, "save_baseline": false, "activate_baseline": false, "list_baselines": true, "delete_baseline": false,
 		"set_provider": false, "list_providers": true, "get_provider_data": true, "delete_provider": false,
 		"set_schedule": false, "get_schedule": true, "set_settings": false, "get_settings": true}
+	// Open world: the tool can reach outside the daemon, i.e. it fetches an
+	// image URL or renders a template (which may call providers and fetch
+	// https: images). reshow and clear only use stored frames.
+	openWorld := map[string]bool{"show_markdown": true, "show_image": true, "render_preview": true,
+		"save_baseline": true, "activate_baseline": true, "set_schedule": true, "set_settings": true,
+		"set_provider": true, "get_provider_data": true, "delete_provider": true}
 	for _, tool := range tools.Tools {
 		if !strings.HasPrefix(tool.Description, "Use ") {
 			t.Errorf("%s: description should lead with routing guidance (\"Use ...\"), got %q", tool.Name, tool.Description)
@@ -102,6 +108,13 @@ func TestMCPToolDescriptionsGuideRoutingAndAnnotateReadOnly(t *testing.T) {
 		ro := tool.Annotations.ReadOnlyHint
 		if ro == nil || *ro != readOnly[tool.Name] {
 			t.Errorf("%s: readOnlyHint = %v, want %v", tool.Name, ro, readOnly[tool.Name])
+		}
+		if d := tool.Annotations.DestructiveHint; readOnly[tool.Name] && (d == nil || *d) {
+			t.Errorf("%s: read-only tool must set destructiveHint=false explicitly, got %v", tool.Name, d)
+		}
+		ow := tool.Annotations.OpenWorldHint
+		if ow == nil || *ow != openWorld[tool.Name] {
+			t.Errorf("%s: openWorldHint = %v, want %v", tool.Name, ow, openWorld[tool.Name])
 		}
 	}
 	for _, tool := range tools.Tools {

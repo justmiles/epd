@@ -35,7 +35,8 @@ func baselineMCPTools(c *core, w, h int) []mcpTool {
 					w, h, h, templateSyntax)),
 				mcp.WithString("template", mcp.Required(), mcp.Description("Template producing the whole screen's Markdown.")),
 				mcp.WithReadOnlyHintAnnotation(true),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithDestructiveHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				tmpl, err := req.RequireString("template")
@@ -60,7 +61,7 @@ func baselineMCPTools(c *core, w, h int) []mcpTool {
 				mcp.WithString("template", mcp.Required(), mcp.Description("Template producing the whole screen's Markdown.")),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				name, err := req.RequireString("name")
@@ -89,7 +90,7 @@ func baselineMCPTools(c *core, w, h int) []mcpTool {
 				nameParam("Name of a saved baseline (see list_baselines)."),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				name, err := req.RequireString("name")
@@ -107,6 +108,7 @@ func baselineMCPTools(c *core, w, h int) []mcpTool {
 			tool: mcp.NewTool("list_baselines",
 				mcp.WithDescription("Use this to see the saved baselines (name, template, saved_at) and which one is active."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {

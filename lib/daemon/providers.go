@@ -222,6 +222,7 @@ func providerMCPTools(c *core) []mcpTool {
 				mcp.WithDescription("Use this to see the configured provider instances (name, type, config, which secrets are set, "+
 					"last fetch time, stale/error) and the available provider types."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -235,6 +236,7 @@ func providerMCPTools(c *core) []mcpTool {
 					"Large data is truncated (truncated: true); templates still get all of it."),
 				nameParam("Provider instance name (see list_providers)."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -256,7 +258,7 @@ func providerMCPTools(c *core) []mcpTool {
 				nameParam("Provider instance name to delete."),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(true),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				name, err := req.RequireString("name")

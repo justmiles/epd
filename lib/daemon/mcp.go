@@ -59,7 +59,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 				refreshParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				tmpl, err := req.RequireString("template")
@@ -147,6 +147,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					"Use this to find a screen shown earlier, e.g. to put it back with reshow. "+
 						"Lists the last %d rendered screens, newest first, with id, kind, source, title and time.", historySize)),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -184,6 +185,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 						"the active baseline, the schedule state (current rule, next change, manual hold) "+
 						"and the panel's width and height in pixels. Size content from these dimensions rather than assuming them."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -196,6 +198,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					"Use this to see exactly what the user sees: returns the frame currently on the e-paper panel as a PNG. "+
 						"Check it before replacing content, or after show_markdown to verify layout."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
