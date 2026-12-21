@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -18,24 +19,25 @@ type core struct {
 	panel panel.Panel
 	clock clock.Clock
 
-	mu      sync.Mutex // serializes panel writes and guards current
-	current *screen
+	mu      sync.Mutex // guards everything below
+	current *screen    // nil = the baseline slot (see screens.go)
+	expiry  clock.Timer
+	writer  *panelWriter
+	store   *store
+	history historyRecord
+	closed  bool
 }
 
-// screen is what is on the panel and why.
-type screen struct {
-	kind     string
-	title    string
-	source   string
-	pushedAt time.Time
-	frame    *panel.Frame
+func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval time.Duration) *core {
+	c := &core{panel: p, clock: clk, store: st}
+	c.writer = &panelWriter{
+		panel:       p,
+		clock:       clk,
+		minInterval: minInterval,
+		lock:        func() func() { c.mu.Lock(); return c.mu.Unlock },
+	}
+	return c
 }
-
-// Screen kinds reported by get_status.
-const (
-	kindNone = "none"
-	kindPush = "push"
-)
 
 // panelInfo reports the panel's dimensions.
 type panelInfo struct {
@@ -45,11 +47,13 @@ type panelInfo struct {
 
 // status is the get_status result.
 type status struct {
-	Kind     string     `json:"kind"`
-	Title    string     `json:"title,omitempty"`
-	Source   string     `json:"source,omitempty"`
-	PushedAt *time.Time `json:"pushed_at,omitempty"`
-	Panel    panelInfo  `json:"panel"`
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	PushedAt  *time.Time `json:"pushed_at,omitempty"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	HistoryID string     `json:"history_id,omitempty"`
+	Panel     panelInfo  `json:"panel"`
 }
 
 // showMarkdownInput is the show_markdown argument set.
@@ -57,6 +61,8 @@ type showMarkdownInput struct {
 	Template string `json:"template"`
 	Title    string `json:"title"`
 	Source   string `json:"source"`
+	// TTL is seconds (number) or a Go duration string; empty = no expiry.
+	TTL any `json:"ttl"`
 }
 
 // shown is the result of a successful push.
@@ -83,9 +89,15 @@ func (e *overflowError) Error() string {
 		e.OverflowPx, e.Width, e.Height)
 }
 
+func logf(format string, args ...any) { log.Printf("daemon: "+format, args...) }
+
 func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	if strings.TrimSpace(in.Template) == "" {
 		return nil, &argError{"template is required"}
+	}
+	ttl, err := parseTTL(in.TTL)
+	if err != nil {
+		return nil, err
 	}
 	w, h := c.panel.Width(), c.panel.Height()
 	res, err := render.Markdown(in.Template, w, h)
@@ -102,15 +114,11 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.panel.Refresh(res.Frame); err != nil {
-		return nil, fmt.Errorf("panel refresh: %w", err)
-	}
-	c.current = &screen{
-		kind:     kindPush,
-		title:    in.Title,
-		source:   in.Source,
-		pushedAt: c.clock.Now(),
-		frame:    res.Frame,
+	if err := c.pushLocked(
+		rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template},
+		&screen{pushedAt: c.clock.Now(), frame: res.Frame}, ttl,
+	); err != nil {
+		return nil, err
 	}
 	return &shown{Status: c.statusLocked(), PNG: pngData}, nil
 }
@@ -125,18 +133,19 @@ func (c *core) statusLocked() status {
 	st := status{Kind: kindNone, Panel: panelInfo{Width: c.panel.Width(), Height: c.panel.Height()}}
 	if s := c.current; s != nil {
 		at := s.pushedAt
-		st.Kind, st.Title, st.Source, st.PushedAt = s.kind, s.title, s.source, &at
+		st.Kind, st.Title, st.Source, st.PushedAt, st.ExpiresAt, st.HistoryID = s.kind, s.title, s.source, &at, s.expiresAt, s.historyID
 	}
 	return st
 }
 
-// display returns the frame currently on the panel as PNG. Before anything
-// has been shown it is a blank (white) frame.
+// display returns the frame physically on the panel as PNG (a push still
+// waiting out the minimum interval is not shown yet). Before anything has
+// been written it is a blank (white) frame.
 func (c *core) display() ([]byte, error) {
 	c.mu.Lock()
-	f := panel.NewFrame(c.panel.Width(), c.panel.Height())
-	if c.current != nil {
-		f = c.current.frame
+	f := c.writer.onPanel
+	if f == nil {
+		f = c.baselineFrame()
 	}
 	c.mu.Unlock()
 	return render.EncodePNG(f)
