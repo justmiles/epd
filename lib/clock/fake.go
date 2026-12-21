@@ -142,8 +142,8 @@ func (t *fakeTimer) Reset(d time.Duration) bool {
 
 type fakeTicker struct{ t *fakeTimer }
 
-func (k fakeTicker) C() <-chan time.Time   { return k.t.ch }
-func (k fakeTicker) Stop()                 { k.t.Stop() }
+func (k fakeTicker) C() <-chan time.Time { return k.t.ch }
+func (k fakeTicker) Stop()               { k.t.Stop() }
 func (k fakeTicker) Reset(d time.Duration) {
 	if d <= 0 {
 		panic("clock: non-positive interval for Ticker.Reset")
