@@ -442,7 +442,7 @@ func (r *Registry) refresh(inst *instance, now time.Time) Snapshot {
 	}
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
-	s :=Snapshot{Name: inst.name, Type: inst.def.Type, HasData: inst.hasData, Data: inst.data, Error: inst.err}
+	s := Snapshot{Name: inst.name, Type: inst.def.Type, HasData: inst.hasData, Data: inst.data, Error: inst.err}
 	if inst.hasData {
 		at := inst.fetchedAt
 		s.FetchedAt = &at

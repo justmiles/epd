@@ -25,7 +25,8 @@ Ask `get_status` for the real panel size before assuming 800x480.
   re-rendered every `render_interval` (default 15m). A failed re-render keeps
   the last good screen and shows a small "!" in the corner; `get_status`
   reports the error.
-- **Provider**: named live data for templates (`weather`, `http_json`).
+- **Provider**: named live data for templates (`weather`, `http_json`). A
+  failed fetch shows in `get_status` `provider_errors` (redacted).
 - **Schedule**: rules mapping days and time windows to baselines.
 - The panel is redrawn at most every `min_interval` (default 30s); bursts
   collapse to the newest. `refresh`: `auto` (default), `partial`, `full`;

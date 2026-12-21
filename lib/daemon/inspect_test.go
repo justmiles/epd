@@ -30,6 +30,11 @@ type statusBody struct {
 		HoldUntil   *time.Time `json:"hold_until"`
 		Error       string     `json:"error"`
 	} `json:"schedule"`
+	ProviderErrors []struct {
+		Name    string     `json:"name"`
+		Error   string     `json:"error"`
+		ErrorAt *time.Time `json:"error_at"`
+	} `json:"provider_errors"`
 	Panel struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`

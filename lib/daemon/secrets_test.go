@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log"
@@ -186,5 +187,38 @@ func TestSecretsAreNeverReturnedOnAnyReadPath(t *testing.T) {
 	shown := push(t, h, map[string]any{"template": "# {{ .echo.auth }}"})
 	if !sameFrame(shown, literalFrame(t, "# Bearer [redacted]")) {
 		t.Error("templates should see secret values redacted")
+	}
+}
+
+func TestGetStatusReportsProviderFetchErrorsWithoutSecrets(t *testing.T) {
+	const secret = "status-secret-1a2b3c"
+	failing := newUpstream(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		http.Error(w, "bad key "+r.URL.Query().Get("k"), http.StatusUnauthorized)
+	})
+	ok := newUpstream(t, func(w http.ResponseWriter, _ *http.Request, _ int) { fmt.Fprint(w, `{}`) })
+	h := daemontest.New(t)
+	mustSetProvider(t, h, "tasks", map[string]any{
+		"type":    "http_json",
+		"config":  map[string]any{"url": failing.URL + "?k=${secrets.key}"},
+		"secrets": map[string]any{"key": secret},
+	})
+	mustSetProvider(t, h, "fine", map[string]any{"type": "http_json", "config": map[string]any{"url": ok.URL}})
+	mustSaveBaseline(t, h, "dash", "# {{ .fine }} {{ .tasks }}")
+	mustActivate(t, h, "dash")
+
+	text := textContent(daemontest.CallTool(t, h.MCP(t), "get_status", nil))
+	if strings.Contains(text, secret) {
+		t.Fatalf("get_status leaks the secret: %s", text)
+	}
+	var st statusBody
+	if err := json.Unmarshal([]byte(text), &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.ProviderErrors) != 1 {
+		t.Fatalf("provider_errors = %+v, want exactly the failing provider", st.ProviderErrors)
+	}
+	pe := st.ProviderErrors[0]
+	if pe.Name != "tasks" || !strings.Contains(pe.Error, "401") || pe.ErrorAt == nil {
+		t.Fatalf("provider error = %+v, want tasks with the 401 and its time", pe)
 	}
 }
