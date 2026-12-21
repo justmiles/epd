@@ -14,7 +14,8 @@ type statusBody struct {
 	Kind     string     `json:"kind"`
 	Title    string     `json:"title"`
 	Source   string     `json:"source"`
-	PushedAt *time.Time `json:"pushed_at"`
+	PushedAt  *time.Time `json:"pushed_at"`
+	ExpiresAt *time.Time `json:"expires_at"`
 	Panel    struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`
