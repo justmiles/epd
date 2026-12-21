@@ -2,20 +2,57 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
+	"github.com/justmiles/epd/lib/providers"
 	"github.com/justmiles/epd/lib/render"
+	"github.com/justmiles/epd/lib/widgets"
 )
 
 // newRenderer builds the renderer shared by every screen. Extra Markdown
-// image schemes (e.g. widget:) are registered here with render.WithScheme.
-func newRenderer(opts Options) *render.Renderer {
-	var ro []render.Option
+// image schemes are registered here with render.WithScheme: widget: draws
+// with the server clock and timezone (c.now) and reads weather providers
+// from c.providers. Rendering runs without c.mu held, so both are safe to
+// call from the scheme.
+func newRenderer(opts Options, c *core) *render.Renderer {
+	ro := []render.Option{render.WithScheme("widget", widgets.Scheme(widgets.Options{
+		Now:     c.now,
+		Weather: c.weatherReport,
+	}))}
 	if opts.HTTPClient != nil {
 		ro = append(ro, render.WithHTTPClient(opts.HTTPClient))
 	}
 	return render.New(ro...)
+}
+
+// weatherReport adapts a weather provider instance's snapshot for the
+// weather widget.
+func (c *core) weatherReport(name string) (widgets.WeatherReport, error) {
+	if c.providers == nil {
+		return widgets.WeatherReport{}, &providers.NotFoundError{Name: name}
+	}
+	snap, err := c.providers.Get(c.clock.Now(), name)
+	if err != nil {
+		return widgets.WeatherReport{}, err
+	}
+	if snap.Type != "weather" {
+		return widgets.WeatherReport{}, fmt.Errorf("provider %q is a %s provider, not weather", name, snap.Type)
+	}
+	rep := widgets.WeatherReport{Stale: snap.Stale, Error: snap.Error}
+	if snap.HasData && snap.Data != nil {
+		raw, err := json.Marshal(snap.Data)
+		if err != nil {
+			return rep, err
+		}
+		var w providers.Weather
+		if err := json.Unmarshal(raw, &w); err != nil {
+			return rep, fmt.Errorf("provider %q: %w", name, err)
+		}
+		rep.Data = &w
+	}
+	return rep, nil
 }
 
 // showImageInput is the show_image argument set. Exactly one of PNG and URL
