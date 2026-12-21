@@ -226,7 +226,8 @@ func refreshParam() mcp.ToolOption {
 		mcp.Description(
 			"How to redraw the e-paper panel. Omit it (auto) in almost all cases: small changes update quietly in place, "+
 				"large ones redraw the whole screen with a brief flash. Use full for important content that must be unmistakable; "+
-				"partial forces a quiet in-place update even for a large change (may leave faint ghosting)."))
+				"partial asks for a quiet in-place update even for a large change (may leave faint ghosting); "+
+				"it still becomes a full redraw when one is due to clear accumulated ghosting."))
 }
 
 // mcpError maps core errors to MCP results. Argument errors are protocol

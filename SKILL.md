@@ -28,7 +28,9 @@ Ask `get_status` for the real panel size before assuming 800x480.
 - **Provider**: named live data for templates (`weather`, `http_json`).
 - **Schedule**: rules mapping days and time windows to baselines.
 - The panel is redrawn at most every `min_interval` (default 30s); bursts
-  collapse to the newest. `refresh`: `auto` (default), `partial`, `full`.
+  collapse to the newest. `refresh`: `auto` (default), `partial`, `full`;
+  `partial` still becomes a full redraw when one is due to clear ghosting
+  (after `full_every` partials or `full_max_age`).
 
 ## Operations
 

@@ -154,9 +154,11 @@ func (w *panelWriter) flush() error {
 
 // mode picks how to put f on the panel: a full refresh, or a partial one of
 // region. ok is false when f is already showing (unless a full refresh was
-// asked for). Explicit hints win, except that the first write is always
-// full (the panel's contents are unknown). Auto goes partial for a change
-// under PartialMaxArea, unless ghosting is due to be cleared.
+// asked for). The first write is always full (the panel's contents are
+// unknown) and full is always honoured. Once ghosting is due to be cleared
+// (FullEvery consecutive partials, or the last full is FullMaxAge old) the
+// write is full whatever the hint. Otherwise partial is honoured, and auto
+// goes partial for a change under PartialMaxArea.
 func (w *panelWriter) mode(f *panel.Frame, hint refreshHint) (mode panel.RefreshMode, region image.Rectangle, ok bool) {
 	if w.onPanel == nil || hint == refreshFull {
 		return panel.Full, image.Rectangle{}, true
@@ -165,13 +167,12 @@ func (w *panelWriter) mode(f *panel.Frame, hint refreshHint) (mode panel.Refresh
 	if region.Empty() {
 		return panel.Full, region, false
 	}
-	if hint == refreshPartial {
-		return panel.Partial, region, true
-	}
 	t := w.tuning
-	ghosted := w.partials >= t.FullEvery || !w.clock.Now().Before(w.lastFull.Add(t.FullMaxAge))
+	if ghosted := w.partials >= t.FullEvery || !w.clock.Now().Before(w.lastFull.Add(t.FullMaxAge)); ghosted {
+		return panel.Full, image.Rectangle{}, true
+	}
 	small := float64(region.Dx()*region.Dy()) < t.PartialMaxArea*float64(f.Width*f.Height)
-	if small && !ghosted {
+	if hint == refreshPartial || small {
 		return panel.Partial, region, true
 	}
 	return panel.Full, image.Rectangle{}, true
