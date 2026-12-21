@@ -92,7 +92,7 @@ func New(opts Options) (*Server, error) {
 		opts.Location = time.UTC
 	}
 	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.RenderInterval, opts.Location, opts.Refresh)
-	c.renderer = newRenderer(opts)
+	c.renderer = newRenderer(opts, c)
 	reg, err := providers.Open(opts.StateDir, providers.Options{
 		HTTPClient: opts.HTTPClient,
 		Endpoints:  opts.ProviderEndpoints,
