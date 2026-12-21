@@ -66,7 +66,8 @@ func scheduleMCPTools(c *core) []mcpTool {
 			tool: mcp.NewTool("get_settings",
 				mcp.WithDescription(
 					"Use this to read server settings: timezone (used by schedules and {{ .time.now }}), "+
-						"render_interval (how often the active baseline re-renders) and min_interval (minimum time between panel redraws)."),
+						"render_interval (how often the active baseline re-renders), min_interval (minimum time between panel redraws) "+
+						"and refresh (partial_max_area, full_every, full_max_age: when updates use a partial refresh and when a full one clears ghosting)."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
@@ -85,6 +86,15 @@ func scheduleMCPTools(c *core) []mcpTool {
 					fmt.Sprintf("How often the active baseline re-renders (at least %s).", MinRenderInterval)+durationDesc)),
 				mcp.WithAny("min_interval", mcp.Description(
 					"Minimum time between panel redraws; faster pushes are coalesced to the newest."+durationDesc)),
+				mcp.WithObject("refresh", mcp.Description("Partial/full refresh tuning; pass only the fields to change."),
+					mcp.Properties(map[string]any{
+						"partial_max_area": map[string]any{"type": "number",
+							"description": "Largest changed area, as a fraction of the panel (0-1], that an auto refresh updates partially."},
+						"full_every": map[string]any{"type": "integer",
+							"description": "Force a full refresh after this many consecutive partial refreshes (clears ghosting)."},
+						"full_max_age": map[string]any{
+							"description": fmt.Sprintf("Force a full refresh once the last one is this old (at least %s).", MinFullMaxAge) + durationDesc},
+					})),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithIdempotentHintAnnotation(true),

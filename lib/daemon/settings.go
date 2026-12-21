@@ -64,24 +64,48 @@ func parseDuration(name string, v any) (time.Duration, error) {
 
 // settingsRecord is settings.json: only the values set through the API.
 type settingsRecord struct {
-	Timezone       string    `json:"timezone,omitempty"`
-	RenderInterval *duration `json:"render_interval,omitempty"`
-	MinInterval    *duration `json:"min_interval,omitempty"`
+	Timezone       string         `json:"timezone,omitempty"`
+	RenderInterval *duration      `json:"render_interval,omitempty"`
+	MinInterval    *duration      `json:"min_interval,omitempty"`
+	Refresh        *refreshRecord `json:"refresh,omitempty"`
+}
+
+// refreshRecord is the refresh tuning set through the API.
+type refreshRecord struct {
+	PartialMaxArea *float64  `json:"partial_max_area,omitempty"`
+	FullEvery      *int      `json:"full_every,omitempty"`
+	FullMaxAge     *duration `json:"full_max_age,omitempty"`
 }
 
 // settingsView is the get_settings / set_settings result.
 type settingsView struct {
-	Timezone       string   `json:"timezone"`
-	RenderInterval duration `json:"render_interval"`
-	MinInterval    duration `json:"min_interval"`
+	Timezone       string      `json:"timezone"`
+	RenderInterval duration    `json:"render_interval"`
+	MinInterval    duration    `json:"min_interval"`
+	Refresh        refreshView `json:"refresh"`
+}
+
+// refreshView is RefreshTuning in the API.
+type refreshView struct {
+	PartialMaxArea float64  `json:"partial_max_area"`
+	FullEvery      int      `json:"full_every"`
+	FullMaxAge     duration `json:"full_max_age"`
 }
 
 // settingsInput is the set_settings argument set; omitted fields are
 // unchanged. Durations are seconds or Go duration strings.
 type settingsInput struct {
-	Timezone       *string `json:"timezone"`
-	RenderInterval any     `json:"render_interval"`
-	MinInterval    any     `json:"min_interval"`
+	Timezone       *string       `json:"timezone"`
+	RenderInterval any           `json:"render_interval"`
+	MinInterval    any           `json:"min_interval"`
+	Refresh        *refreshInput `json:"refresh"`
+}
+
+// refreshInput is the refresh part of set_settings.
+type refreshInput struct {
+	PartialMaxArea *float64 `json:"partial_max_area"`
+	FullEvery      *int     `json:"full_every"`
+	FullMaxAge     any      `json:"full_max_age"`
 }
 
 // settingsChange is a validated settingsInput.
@@ -89,6 +113,41 @@ type settingsChange struct {
 	loc            *time.Location
 	renderInterval *time.Duration
 	minInterval    *time.Duration
+	partialMaxArea *float64
+	fullEvery      *int
+	fullMaxAge     *time.Duration
+}
+
+// MinFullMaxAge is the shortest forced-full-refresh age set_settings accepts.
+const MinFullMaxAge = time.Minute
+
+func parseRefreshTuning(in *refreshInput, ch *settingsChange) error {
+	if in == nil {
+		return nil
+	}
+	if a := in.PartialMaxArea; a != nil {
+		if *a <= 0 || *a > 1 {
+			return &argError{"refresh.partial_max_area must be a fraction of the panel in (0, 1]"}
+		}
+		ch.partialMaxArea = a
+	}
+	if n := in.FullEvery; n != nil {
+		if *n < 1 {
+			return &argError{"refresh.full_every must be at least 1"}
+		}
+		ch.fullEvery = n
+	}
+	if in.FullMaxAge != nil {
+		d, err := parseDuration("refresh.full_max_age", in.FullMaxAge)
+		if err != nil {
+			return err
+		}
+		if d < MinFullMaxAge {
+			return &argError{fmt.Sprintf("refresh.full_max_age must be at least %s", MinFullMaxAge)}
+		}
+		ch.fullMaxAge = &d
+	}
+	return nil
 }
 
 func parseSettings(in settingsInput) (settingsChange, error) {
@@ -121,7 +180,7 @@ func parseSettings(in settingsInput) (settingsChange, error) {
 		}
 		ch.minInterval = &d
 	}
-	return ch, nil
+	return ch, parseRefreshTuning(in.Refresh, &ch)
 }
 
 // applySettingsLocked makes ch live and reports whether the timezone
@@ -143,6 +202,15 @@ func (c *core) applySettingsLocked(ch settingsChange) (tzChanged bool) {
 	if ch.minInterval != nil {
 		c.writer.minInterval = *ch.minInterval
 	}
+	if ch.partialMaxArea != nil {
+		c.writer.tuning.PartialMaxArea = *ch.partialMaxArea
+	}
+	if ch.fullEvery != nil {
+		c.writer.tuning.FullEvery = *ch.fullEvery
+	}
+	if ch.fullMaxAge != nil {
+		c.writer.tuning.FullMaxAge = *ch.fullMaxAge
+	}
 	return tzChanged
 }
 
@@ -159,6 +227,24 @@ func (r *settingsRecord) merge(ch settingsChange) {
 		d := duration(*ch.minInterval)
 		r.MinInterval = &d
 	}
+	if ch.partialMaxArea == nil && ch.fullEvery == nil && ch.fullMaxAge == nil {
+		return
+	}
+	rr := refreshRecord{}
+	if r.Refresh != nil {
+		rr = *r.Refresh
+	}
+	if ch.partialMaxArea != nil {
+		rr.PartialMaxArea = ch.partialMaxArea
+	}
+	if ch.fullEvery != nil {
+		rr.FullEvery = ch.fullEvery
+	}
+	if ch.fullMaxAge != nil {
+		d := duration(*ch.fullMaxAge)
+		rr.FullMaxAge = &d
+	}
+	r.Refresh = &rr
 }
 
 // restoreSettingsLocked applies settings.json over the Options values.
@@ -186,14 +272,29 @@ func (c *core) restoreSettingsLocked() {
 		v := time.Duration(*d)
 		ch.minInterval = &v
 	}
+	if r := c.settings.Refresh; r != nil {
+		// Restore only values parseRefreshTuning would accept.
+		if a := r.PartialMaxArea; a != nil && *a > 0 && *a <= 1 {
+			ch.partialMaxArea = a
+		}
+		if n := r.FullEvery; n != nil && *n >= 1 {
+			ch.fullEvery = n
+		}
+		if d := r.FullMaxAge; d != nil && time.Duration(*d) >= MinFullMaxAge {
+			v := time.Duration(*d)
+			ch.fullMaxAge = &v
+		}
+	}
 	c.applySettingsLocked(ch)
 }
 
 func (c *core) settingsViewLocked() settingsView {
+	t := c.writer.tuning
 	return settingsView{
 		Timezone:       c.loc.String(),
 		RenderInterval: duration(c.renderInterval),
 		MinInterval:    duration(c.writer.minInterval),
+		Refresh:        refreshView{PartialMaxArea: t.PartialMaxArea, FullEvery: t.FullEvery, FullMaxAge: duration(t.FullMaxAge)},
 	}
 }
 

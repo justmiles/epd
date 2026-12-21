@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/justmiles/epd/lib/daemon/daemontest"
+	"github.com/justmiles/epd/lib/panel"
 	"github.com/mark3labs/mcp-go/mcp"
 )
 
@@ -142,6 +143,36 @@ func TestMinIntervalSettingChangesCoalescing(t *testing.T) {
 
 	if !sameFrame(h.Panel.Last(), two) {
 		t.Fatal("second push was held back by the old minimum interval")
+	}
+}
+
+func TestRefreshTuningIsASetting(t *testing.T) {
+	h := daemontest.New(t)
+	resp := h.REST(t, http.MethodGet, "/api/v1/settings", nil)
+	if !contains(string(resp.Body), `"refresh":{"partial_max_area":0.3,"full_every":10,"full_max_age":"4h0m0s"}`) {
+		t.Fatalf("settings = %s, want the default refresh tuning", resp.Body)
+	}
+
+	resp = h.REST(t, http.MethodPatch, "/api/v1/settings", map[string]any{"refresh": map[string]any{"full_every": 1}})
+	if resp.StatusCode != http.StatusOK ||
+		!contains(string(resp.Body), `"refresh":{"partial_max_area":0.3,"full_every":1,"full_max_age":"4h0m0s"}`) {
+		t.Fatalf("set refresh: status %d, body %s", resp.StatusCode, resp.Body)
+	}
+	push(t, h, map[string]any{"template": "# Build 41"})
+	h.Clock.Advance(gap)
+	push(t, h, map[string]any{"template": "# Build 42"})
+	h.Clock.Advance(gap)
+	push(t, h, map[string]any{"template": "# Build 43"})
+
+	if w := h.Panel.Writes(); len(w) != 3 || w[1].Mode != panel.Partial || w[2].Mode != panel.Full {
+		t.Fatalf("modes = %v, want full, partial, full with full_every=1", modes(w))
+	}
+	for _, bad := range []map[string]any{
+		{"partial_max_area": 1.5}, {"full_every": 0}, {"full_max_age": "1s"},
+	} {
+		if resp := h.REST(t, http.MethodPatch, "/api/v1/settings", map[string]any{"refresh": bad}); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("refresh %v: status %d, want 400", bad, resp.StatusCode)
+		}
 	}
 }
 

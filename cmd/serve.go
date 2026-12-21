@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"syscall"
 	"time"
@@ -32,7 +33,20 @@ var (
 	serveTimezone            string
 	serveRenderInterval      time.Duration
 	serveMinInterval         time.Duration
+	serveRefresh             daemon.RefreshTuning
 )
+
+// envDefaultFloat returns the number in the environment variable if set
+// and valid, otherwise the fallback.
+func envDefaultFloat(envVar string, fallback float64) float64 {
+	if v := os.Getenv(envVar); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
+		}
+		log.Printf("ignoring %s=%q: not a number", envVar, v)
+	}
+	return fallback
+}
 
 // envDefaultDuration returns the duration in the environment variable if set
 // and valid, otherwise the fallback.
@@ -63,6 +77,16 @@ func init() {
 	serveCmd.PersistentFlags().DurationVar(&serveMinInterval, "min-interval",
 		envDefaultDuration("EPD_MIN_INTERVAL", daemon.DefaultMinInterval),
 		"initial minimum time between panel redraws; set_settings overrides it (env: EPD_MIN_INTERVAL)")
+	d := daemon.DefaultRefreshTuning
+	serveCmd.PersistentFlags().Float64Var(&serveRefresh.PartialMaxArea, "refresh-partial-max-area",
+		envDefaultFloat("EPD_REFRESH_PARTIAL_MAX_AREA", d.PartialMaxArea),
+		"initial largest changed fraction of the panel refreshed partially; set_settings overrides it (env: EPD_REFRESH_PARTIAL_MAX_AREA)")
+	serveCmd.PersistentFlags().IntVar(&serveRefresh.FullEvery, "refresh-full-every",
+		envDefaultInt("EPD_REFRESH_FULL_EVERY", d.FullEvery),
+		"initial number of partial refreshes before a forced full one; set_settings overrides it (env: EPD_REFRESH_FULL_EVERY)")
+	serveCmd.PersistentFlags().DurationVar(&serveRefresh.FullMaxAge, "refresh-full-max-age",
+		envDefaultDuration("EPD_REFRESH_FULL_MAX_AGE", d.FullMaxAge),
+		"initial maximum time between full refreshes; set_settings overrides it (env: EPD_REFRESH_FULL_MAX_AGE)")
 	serveCmd.PersistentFlags().DurationVar(&refreshDashboardInterval, "refresh-dashboard-interval", 0,
 		"automatically refresh the dashboard at this interval (e.g. 5m, 1h); requires Tududi or --body-text flags")
 	// Register dashboard content flags so the scheduled refresh can be configured
@@ -104,7 +128,7 @@ Pass --refresh-dashboard-interval to also refresh the dashboard on a schedule:
 		}
 		v2, err := daemon.New(daemon.Options{
 			Panel: p, StateDir: stateDir, Token: apiToken,
-			Location: loc, RenderInterval: serveRenderInterval, MinInterval: serveMinInterval,
+			Location: loc, RenderInterval: serveRenderInterval, MinInterval: serveMinInterval, Refresh: serveRefresh,
 		})
 		if err != nil {
 			log.Fatalf("Failed to initialize HTTP server: %v", err)
