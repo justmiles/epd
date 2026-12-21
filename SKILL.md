@@ -1,214 +1,145 @@
-`epd` is a Go CLI that drives Waveshare e-paper displays. It can operate directly on local hardware (Raspberry Pi GPIO) or push content to a remote display over gRPC.
+---
+name: epd
+description: Show content on an 800x480 black-and-white e-paper display through the epd server (MCP, REST or the epd CLI). Use to push a screen, check what is showing, or author baselines, providers and schedules.
+---
 
-> **Note:** The e-paper display is 800×480 pixels — there is very limited screen real estate. Keep body text short and concise. Avoid walls of text; prefer brief summaries, small tables, or short bullet lists.
+# epd - desk e-paper display
 
-## Prerequisites
+`epd serve` owns an **800x480, 1-bit** e-paper panel and exposes it over MCP
+(Streamable HTTP at `/mcp`) and REST (`/api/v1`) on one port (default 8080).
+The `epd` CLI is a REST client for the same operations.
 
-- **Local mode**: A Raspberry Pi with a supported Waveshare e-paper display connected via GPIO.
-- **Remote mode**: A reachable EPD daemon (`epd serve`) running on the display host.
-- The `epd` binary installed on the machine issuing commands.
+**The screen is tiny.** A heading, a few bullets or a small table fills it.
+Content taller than 480px is rejected (with the overflow in px and a
+preview), never clipped. Markdown owns the whole screen: no header, date or
+margins are added. Bound every list in a template (`first 8`).
 
-## Installation
+Ask `get_status` for the real panel size before assuming 800x480.
 
-### Pre-compiled binaries
+## Concepts
 
-Download from GitHub Releases: <https://github.com/justmiles/epd/releases>
+- **Push**: a one-off screen (`show_markdown`, `show_image`). Stays until
+  replaced, or until its optional `ttl` (`"10m"` or seconds) expires; then the
+  baseline returns. Newest push wins. Templates in a push render once.
+- **Baseline**: a named template screen shown when no push is active,
+  re-rendered every `render_interval` (default 15m). A failed re-render keeps
+  the last good screen and shows a small "!" in the corner; `get_status`
+  reports the error.
+- **Provider**: named live data for templates (`weather`, `http_json`).
+- **Schedule**: rules mapping days and time windows to baselines.
+- The panel is redrawn at most every `min_interval` (default 30s); bursts
+  collapse to the newest. `refresh`: `auto` (default), `partial`, `full`.
 
-- `epd_Linux_x86_64.tar.gz` — for standard Linux (amd64)
-- `epd_Linux_armv6.tar.gz` — for Raspberry Pi (ARMv6)
-- `epd_<version>_linux_armv6.deb` — Debian package for Raspberry Pi (installs systemd service)
+## Operations
 
-### Debian package (Raspberry Pi)
+Every MCP tool has a REST route. Bodies are JSON; PNGs are base64
+(`image_png`). If the server has a token, send `Authorization: Bearer <token>`.
 
-```bash
-sudo dpkg -i epd_*.deb
-# Configures systemd service at /etc/systemd/system/epd.service
-# Environment file at /etc/default/epd
+| MCP tool | REST | CLI |
+|----------|------|-----|
+| `show_markdown` {template, title, source, ttl, refresh} | `POST /screens/markdown` | `epd push [file.md\|-]` |
+| `show_image` {png (base64) or url (https), dither, title, source, ttl, refresh} | `POST /screens/image` | `epd image <file\|url>` |
+| `clear` {source} (blank until something else shows) | `POST /screens/clear` | `epd clear` |
+| `get_status` | `GET /status` | `epd screen get` |
+| `get_display` (current frame) | `GET /display` (image/png) | `epd screen get -o f.png` |
+| `list_history` (last 20) | `GET /history` | `epd history` |
+| `reshow` {id, ttl} | `POST /history/{id}/reshow` | `epd reshow <id>` |
+| `render_preview` {template} | `POST /baselines/preview` | `epd baseline preview [file] -o f.png` |
+| `save_baseline` {name, template} | `PUT /baselines/{name}` | `epd baseline save <name> [file]` |
+| `activate_baseline` {name} | `POST /baselines/{name}/activate` | `epd baseline activate <name>` |
+| `list_baselines` | `GET /baselines` | `epd baseline list` |
+| `delete_baseline` {name} | `DELETE /baselines/{name}` | `epd baseline delete <name>` |
+| `set_provider` {name, type, config, secrets} | `PUT /providers/{name}` | `epd provider set <name> --type T --config JSON\|@file --secret K=V` |
+| `list_providers` | `GET /providers` | `epd provider list` |
+| `get_provider_data` {name} | `GET /providers/{name}/data` | `epd provider data <name>` |
+| `delete_provider` {name} | `DELETE /providers/{name}` | `epd provider delete <name>` |
+| `set_schedule` {rules, default} | `PUT /schedule` | `epd schedule set [file.json]` |
+| `get_schedule` | `GET /schedule` | `epd schedule get` |
+| `get_settings` | `GET /settings` | `epd settings get` |
+| `set_settings` {timezone, render_interval, min_interval, refresh{...}} | `PATCH /settings` | `epd settings set k=v ...` |
+
+CLI connection: `--server` / `EPD_SERVER` (default `http://localhost:8080`),
+`--token` / `EPD_API_TOKEN`.
+
+Errors: 400 bad input or template error (message has the line number), 404
+unknown name, 422 overflow (`overflow_px`, `preview_png`). Over MCP these
+come back as tool errors with the same text.
+
+## Workflows
+
+- **Push something**: `show_markdown` with a short template and a `ttl` for
+  anything temporary; read the returned image to confirm.
+- **Author a baseline**: `set_provider` -> `get_provider_data` (learn field
+  names) -> `render_preview` until it looks right with `overflow_px: 0` ->
+  `save_baseline` -> `activate_baseline`. Activation holds until the next
+  schedule boundary.
+- **Bring something back**: `list_history` -> `reshow` (stored bitmap, as it was).
+
+## Templates
+
+Go `text/template` producing GitHub Flavored Markdown (headings, lists,
+tables, task lists, bold/italic/strikethrough, inline code).
+
+- Functions: Sprig (no `env`/`expandenv`) plus
+  - `where "field" value list` - items whose field equals value
+  - `sortBy "field" list` (`"-field"` descending; missing values last; stable,
+    so chain `sortBy "due" | sortBy "-priority"` for a two-key sort)
+  - `groupBy "field" list` -> `[{key, items}]` in first-seen order
+  - `tz "Europe/Paris" time`; `now` is server time in the server timezone
+- Data: `{{ .time.now }}`, `{{ .time.timezone }}`, and each provider by
+  instance name (`{{ .weather.temperature }}`). A failing provider keeps its
+  last data and sets `{{ .providers.NAME.stale }}` / `.error`.
+- Columns: `:::columns 1fr 2fr`, `:::col` before each column, `:::` to close.
+- Images: `![alt](SRC){width=N}`. `SRC` is `icon:NAME`, `https://...`,
+  `data:image/png;base64,...` or `widget:NAME?...`. Photos are dithered.
+- Icons: `clear-day clear-night partly-cloudy-day partly-cloudy-night cloudy
+  fog drizzle rain showers-day showers-night sleet snow thunderstorm check
+  cross warning info arrow-up arrow-down arrow-left arrow-right`.
+- Body text has one size. For large text use `widget:text`.
+
+### Widgets
+
+`![](widget:NAME?size=WxH&param=value)`; without `size`, `{width=N}` keeps
+the default aspect. Every widget takes `invert=true` (white on a black block).
+Wider than its column, a widget scales down to fit.
+
+| Widget | Default size | Params |
+|--------|-------------|--------|
+| `calendar` (month grid, today highlighted) | 260x220 | `start=sunday\|monday` |
+| `clock` (time + date) | 260x120 | `format=12h\|24h` |
+| `date` (weekday, big day, month year) | 240x220 | |
+| `text` (message as large as fits, wrapped) | 760x300 | `text=` (use `{{ urlquery $msg }}`), `bold=false` |
+| `weather` (current conditions card) | 300x150 | `provider=NAME` (default `weather`) |
+
+## Providers
+
+Secrets are write-only (shown only as `"set"`); reference them in config
+strings as `${secrets.NAME}`. Omitted secrets are kept on update; an empty
+value deletes one.
+
+- `weather`: `{location ("Chicago", a ZIP, or "lat,lon"), country, units
+  (metric|imperial), backend (open-meteo default, no key | openweathermap +
+  secret api_key), language, days (1-5), cache_ttl}`. Fields: temperature,
+  feels_like, high, low, humidity, wind_speed, wind_direction, conditions,
+  icon (an `icon:` name), is_day, units, sunrise, sunset, location,
+  updated_at, daily[{date, high, low, icon, conditions, precip_probability}].
+- `http_json`: `{url, method, headers, body, cache_ttl (default 5m)}`. The
+  decoded JSON as-is, e.g. headers `{"Authorization": "Bearer ${secrets.token}"}`.
+
+## Schedule and settings
+
+```json
+{"rules": [{"baseline": "focus", "days": ["mon","tue","wed","thu","fri"], "start": "09:00", "end": "17:00"}],
+ "default": "away"}
 ```
 
-## Architecture
+First matching rule wins, else `default`. `end` is exclusive, `24:00` is
+allowed, `end` before `start` wraps past midnight, no `days` = every day.
+Settings: `timezone` (IANA), `render_interval` (>= 1m), `min_interval`,
+`refresh` {`partial_max_area` (0-1], `full_every`, `full_max_age`}.
 
-```
-┌──────────────────┐         gRPC (TCP :50051)         ┌──────────────────────┐
-│  Client machine  │ ──────────────────────────────────▶│  Raspberry Pi        │
-│  (any platform)  │                                    │  epd serve           │
-│                  │                                    │  ├─ GPIO → e-Paper   │
-└──────────────────┘                                    └──────────────────────┘
-```
+## Examples
 
-When `--device` is a `host:port` string the CLI auto-detects remote mode and sends commands over gRPC. Otherwise it talks to local hardware.
-
-## Global Flags
-
-| Flag | Short | Env Var | Default | Description |
-|------|-------|---------|---------|-------------|
-| `--device` | `-d` | `EPD_DEVICE` | `epd7in5v2` | Device type (local) or `host:port` (remote) |
-| `--initialize` | `-i` | — | `false` | Wake the device from sleep before updating |
-| `--sleep` | `-s` | — | `false` | Put the device to sleep after updating |
-| `--debug` | — | — | `false` | Enable debug logging |
-
-## Commands
-
-### `epd display-image <path>`
-
-Display a PNG/image file on the EPD.
-
-```bash
-# Local
-epd display-image dashboard.png
-
-# Remote
-epd display-image --device pi.local:50051 dashboard.png
-```
-
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--preview` | `false` | Generate/process but don't push to display |
-
-### `epd display-text <text...>`
-
-Render and display plain text.
-
-```bash
-epd display-text "Hello World"
-epd display-text --device pi.local:50051 "Status: OK"
-```
-
-### `epd clear`
-
-Clear the display to white.
-
-```bash
-epd clear
-epd clear --device pi.local:50051
-```
-
-### `epd refresh-dashboard`
-
-Generate and display a dashboard image with header, body, and optional weather.
-
-The body supports **GitHub Flavored Markdown** (tables, task lists, bold, italic, strikethrough, code, etc.) and can be either inline text or a path to a `.md` file.
-
-```bash
-# Inline text
-epd refresh-dashboard --header-text "My Dashboard" --body-text "Hello, world!"
-
-# Markdown file
-epd refresh-dashboard --header-text "TODOs" --body-text ./TODOs.md
-
-# Remote display
-epd refresh-dashboard --header-text "TODOs" --body-text TODOs.md --device pi.local:50051
-
-# Preview only (writes dashboard-image.png without pushing to display)
-epd refresh-dashboard --header-text "Test" --body-text "Preview" --preview
-```
-
-| Flag | Env Var | Default | Description |
-|------|---------|---------|-------------|
-| `--header-text` | `EPD_HEADER_TEXT` | `""` | Dashboard header text |
-| `--body-text` | `EPD_BODY_TEXT` | `""` | Body text or path to a `.md` file |
-| `--weather-api-key` | `EPD_WEATHER_API_KEY` | `""` | OpenWeatherMap API key |
-| `--weather-zip` | `EPD_WEATHER_ZIP` | `60601` | ZIP code for weather |
-| `--weather-country` | `EPD_WEATHER_COUNTRY` | `US` | Country code |
-| `--weather-language` | `EPD_WEATHER_LANGUAGE` | `EN` | Weather language |
-| `--weather-temp-unit` | `EPD_WEATHER_TEMP_UNIT` | `F` | Temperature unit (`F` or `C`) |
-| `--location` | `EPD_LOCATION` | `America/Chicago` | IANA timezone for date display |
-| `--preview` | — | `false` | Write `dashboard-image.png` locally without pushing to display |
-| `--tududi-url` | `TUDUDI_URL` | `""` | Tududi base URL (e.g. `http://localhost:3004`) |
-| `--tududi-api-token` | `TUDUDI_API_TOKEN` | `""` | Tududi API bearer token |
-| `--tududi-project` | `TUDUDI_PROJECT` | `""` | Show only tasks in this project (ID or name) |
-| `--tududi-max-tasks` | `TUDUDI_MAX_TASKS` | `15` | Max tasks to display |
-
-> **Tududi priority:** `--body-text` takes precedence over Tududi. Set only `TUDUDI_URL` + `TUDUDI_API_TOKEN` (and leave `--body-text` unset) to use Tududi as the body source.
-
-## Environment Variables
-
-All environment variables and their corresponding flags:
-
-| Variable | Flag | Description |
-|----------|------|-------------|
-| `EPD_DEVICE` | `--device` | Device type or remote `host:port` |
-| `EPD_HEADER_TEXT` | `--header-text` | Dashboard header |
-| `EPD_BODY_TEXT` | `--body-text` | Dashboard body (text or file path) |
-| `EPD_WEATHER_API_KEY` | `--weather-api-key` | OpenWeatherMap key |
-| `EPD_WEATHER_ZIP` | `--weather-zip` | Weather ZIP code |
-| `EPD_WEATHER_COUNTRY` | `--weather-country` | Country code |
-| `EPD_WEATHER_LANGUAGE` | `--weather-language` | Language |
-| `EPD_WEATHER_TEMP_UNIT` | `--weather-temp-unit` | Temp unit |
-| `EPD_LOCATION` | `--location` | IANA timezone |
-| `TUDUDI_URL` | `--tududi-url` | Tududi base URL |
-| `TUDUDI_API_TOKEN` | `--tududi-api-token` | Bearer token from Tududi Settings → API Tokens |
-| `TUDUDI_PROJECT` | `--tududi-project` | Project ID (integer) or name substring |
-| `TUDUDI_MAX_TASKS` | `--tududi-max-tasks` | Max tasks to show (default 15) |
-
-## Typical Agent Workflows
-
-### 1. Push content to a remote EPD
-
-```bash
-# Display a generated image
-epd display-image --device <host>:50051 output.png
-
-# Display a text message
-epd display-text --device <host>:50051 "Build passed ✓"
-
-# Refresh the dashboard
-epd refresh-dashboard --device <host>:50051 --header-text "System Status" --body-text "path/to/markdown/file.md"
-```
-
-### 2. Generate and display a Markdown dashboard
-
-```bash
-# Write markdown content to a temp file, then display it
-cat > /tmp/status.md << 'EOF'
-| Service | Status |
-|---------|--------|
-| API     | ✅ Up  |
-| DB      | ✅ Up  |
-| Cache   | ⚠️ Degraded |
-EOF
-
-epd refresh-dashboard \
-  --device <host>:50051 \
-  --header-text "System Status" \
-  --body-text /tmp/status.md
-```
-
-### 3. Preview a dashboard without a display
-
-```bash
-epd refresh-dashboard \
-  --header-text "Preview" \
-  --body-text content.md \
-  --preview
-# Outputs: dashboard-image.png in the current directory
-```
-
-### 4. Clear the display
-
-```bash
-epd clear --device <host>:50051
-```
-
-### 5. Show Tududi tasks on the display
-
-```bash
-# Set credentials (or use env vars)
-export TUDUDI_URL="http://localhost:3004"
-export TUDUDI_API_TOKEN="your-api-token"
-
-# All active tasks
-epd refresh-dashboard --header-text "Tasks" --device <host>:50051
-
-# Tasks filtered to a project
-epd refresh-dashboard --header-text "Work" --tududi-project "Work" --device <host>:50051
-
-# Preview locally
-epd refresh-dashboard --header-text "Tasks" --preview
-```
-
-## Supported Displays
-
-| Model | Tested Hardware |
-|-------|-----------------|
-| `epd7in5v2` | Raspberry Pi Zero |
+`examples/baselines/` in the repo: `tasks-weather-calendar` (Tududi tasks
+via `http_json`, weather, big date), `notice`, `clock-weather`. Each has
+provider files, a template and install steps.

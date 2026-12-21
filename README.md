@@ -1,115 +1,96 @@
-# Electronic Paper Device
+# epd - e-paper display server
 
-Interact with a supported Electronic Paper Display — locally or remotely via gRPC.
+`epd serve` turns a Waveshare 7.5" e-paper panel (800x480, black and white)
+on a Raspberry Pi into a display that AI agents and scripts can drive:
 
-## Usage
+- **MCP** (Streamable HTTP) at `http://HOST:8080/mcp` - connect an agent with just the URL.
+- **REST** at `http://HOST:8080/api/v1` - the same operations for curl, cron or any language.
+- **CLI** - `epd push`, `epd baseline ...`, `epd provider ...` against the REST API.
 
-```shell
-Interact with a supported Electronic Paper Display
+Agents push one-off screens (Markdown or PNG, with an optional TTL). When
+nothing is pushed, the active **baseline** shows: a named Markdown template
+fed by **providers** (weather, any JSON API), re-rendered on an interval and
+switched by a **schedule**. The server rejects content that does not fit,
+keeps the last good screen when something fails, and picks partial or full
+refreshes.
 
-Usage:
-  epd [flags]
-  epd [command]
+![tasks-weather-calendar example](examples/baselines/testdata/golden/tasks-weather-calendar.png)
 
-Available Commands:
-  clear             Clear the EPD to white
-  display-image     Display an image on your EPD
-  display-text      Display text on your EPD
-  help              Help about any command
-  refresh-dashboard Update your display with a custom dashboard
-  serve             Run as a daemon, exposing the EPD over gRPC
+Full reference (every tool, endpoint, template function, widget and
+provider): [SKILL.md](SKILL.md). Give that file to your agent.
 
-Flags:
-      --debug           enable debug logging
-  -d, --device string   your supported EPD device type (eh, I only have epd7in5v2 right now.) (default "epd7in5v2")
-  -h, --help            help for epd
-  -i, --initialize      initialize (wake) the device before updating it. Required if in sleep mode
-  -s, --sleep           set the device to sleep mode after updating display
-      --version         version for epd
+## Install
 
-Use "epd [command] --help" for more information about a command.
-```
-
-## Daemon Mode (Remote Display)
-
-Run the EPD as a daemon on the device connected to the display (e.g. your Raspberry Pi):
+Download from [Releases](https://github.com/justmiles/epd/releases):
+`epd_<version>_linux_armv6.deb` for the Pi (systemd service), or the
+`linux/amd64` / `linux/armv6` tarballs for the CLI.
 
 ```bash
-epd serve --port 50051
+sudo dpkg -i epd_*_linux_armv6.deb
+sudo editor /etc/default/epd && sudo systemctl restart epd
 ```
 
-From any other machine, use the same commands with `--device host:port` to push content remotely:
+Server configuration (`/etc/default/epd`, or `epd serve` flags):
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `EPD_HTTP_PORT` | `8080` | REST + MCP port |
+| `EPD_API_TOKEN` | unset | If set, every request needs `Authorization: Bearer <token>` |
+| `EPD_STATE_DIR` | `/var/lib/epd` | Baselines, providers, secrets, schedule, history |
+| `EPD_TIMEZONE` | `UTC` | Initial timezone (changeable via settings) |
+| `EPD_RENDER_INTERVAL`, `EPD_MIN_INTERVAL` | `15m`, `30s` | Initial baseline re-render and minimum redraw intervals |
+
+Without a token the API is open to anyone who can reach the port; keep it on
+a private network or set one.
+
+## Use
 
 ```bash
-# Display an image remotely
-epd display-image --device pi.local:50051 dashboard-image.png
+export EPD_SERVER=http://DISPLAY_HOST:8080   # and EPD_API_TOKEN if set
 
-# Display text remotely
-epd display-text --device pi.local:50051 "Hello World"
-
-# Clear the display remotely
-epd clear --device pi.local:50051
+printf '# Deploy finished\n\n- api: ok\n- web: ok\n' | epd push --ttl 30m
+epd screen get -o now.png
+curl -s "$EPD_SERVER/api/v1/status"
 ```
 
-When `--device` contains a `host:port` (e.g. `pi.local:50051`), commands automatically connect via gRPC. Otherwise, they operate on local hardware as before.
+Add the MCP server to your agent with URL `http://DISPLAY_HOST:8080/mcp`
+(plus the bearer header if you set a token).
 
-## Generate a dashboard
+## Examples
 
-Use the `epd refresh-dashboard` command to display a dashboard with a custom header and body content. The body supports GitHub Flavored Markdown (tables, task lists, bold, italic, strikethrough, etc.) and can accept either inline text or a path to a `.md` file.
+`examples/baselines/` has ready-to-install baselines, each with provider
+config, a template, install steps (curl, CLI, MCP) and a golden render:
+
+| Example | Shows |
+|---------|-------|
+| `tasks-weather-calendar` | Big date, weather card, Tududi tasks grouped by project (the v1 dashboard) |
+| `notice` | One message in large text |
+| `clock-weather` | Large clock, current weather, two-day forecast |
+
+## Upgrading from v1
+
+v2 removes gRPC, `--device host:port`, `refresh-dashboard` and its
+`EPD_*`/`TUDUDI_*` dashboard variables. To get the v1 dashboard back:
+
+1. Install v2 and set `EPD_TIMEZONE` (was `EPD_LOCATION`).
+2. Create the `tasks`, `projects` and `weather` providers from
+   `examples/baselines/tasks-weather-calendar`, moving your Tududi token (and
+   OpenWeatherMap key, if you keep that backend) into provider secrets.
+3. Set `$project` in its template if you used `TUDUDI_PROJECT`; save and
+   activate it.
+
+## Development
 
 ```bash
-# Display a dashboard with custom header and body text
-epd refresh-dashboard --header-text "My Dashboard" --body-text "Hello, world!"
-
-# Display a dashboard with a markdown file as the body
-epd refresh-dashboard --header-text "TODOs" --body-text TODOs.md
+devbox shell
+make build && go test ./...
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o epd .   # Pi Zero
 ```
 
-You can also generate the dashboard locally and push it to a remote display:
+Contributor guide: [AGENTS.md](AGENTS.md).
 
-```bash
-epd refresh-dashboard --header-text "TODOs" --body-text TODOs.md --device pi.local:50051
-```
+## Supported displays
 
-These values can also be set via environment variables `EPD_HEADER_TEXT` and `EPD_BODY_TEXT`.
-
-## Tududi Integration
-
-Display your [Tududi](https://github.com/chrisvel/tududi) tasks on the e-paper display. When configured, `refresh-dashboard` fetches active tasks from the Tududi API and renders them as a compact table in the dashboard body.
-
-> **Note:** `--body-text` takes precedence. Tududi is only used when `--body-text` is not set.
-
-```bash
-# Set your Tududi credentials
-export TUDUDI_URL="http://localhost:3004"
-export TUDUDI_API_TOKEN="your-api-token"
-
-# Show all active tasks
-epd refresh-dashboard \
-  --header-text "Tasks" \
-  --device pi.local:50051
-
-# Filter to a specific project (by name or ID)
-epd refresh-dashboard \
-  --header-text "Work" \
-  --tududi-project "Work" \
-  --device pi.local:50051
-
-# Preview locally without pushing to the display
-epd refresh-dashboard \
-  --header-text "Tasks" \
-  --preview
-```
-
-Tasks are sorted by priority (urgent first), then by due date (soonest first). Up to 15 tasks are shown; priority is indicated by `^^` (urgent), `^` (high), `-` (medium), `v` (low).
-
-
-
-![dashboard-image](https://github.com/justmiles/epd/releases/download/1.0.0/dashboard-image.png)
-
-
-## Supported Displays
-
-| Model                                                           | Tested On         |
-| --------------------------------------------------------------- | ----------------- |
-| [epd7in5v2](https://www.waveshare.com/wiki/7.5inch_e-Paper_HAT) | Raspberry PI Zero |
+| Model | Tested on |
+|-------|-----------|
+| [epd7in5v2](https://www.waveshare.com/wiki/7.5inch_e-Paper_HAT) | Raspberry Pi Zero |
