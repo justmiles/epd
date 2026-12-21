@@ -37,6 +37,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 	}
 	root.AddCommand(newServeCmd())
+	addClientCommands(root)
 	return root
 }
 
