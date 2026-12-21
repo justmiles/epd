@@ -1,0 +1,12 @@
+{"tasks": [
+  {"id": 1, "name": "Renew car registration", "status": 0, "priority": 4, "due_date": "2026-01-05", "project_id": 1},
+  {"id": 2, "name": "Fix the leaking kitchen faucet before the weekend guests arrive", "status": 1, "priority": 3, "due_date": null, "project_id": 1},
+  {"id": 3, "name": "Order furnace filters", "status": 0, "priority": 2, "due_date": "2026-01-09", "project_id": 1},
+  {"id": 4, "name": "Clean gutters", "status": 0, "priority": 1, "due_date": null, "project_id": 1},
+  {"id": 5, "name": "Paid electric bill", "status": 2, "priority": 4, "due_date": "2026-01-01", "project_id": 1},
+  {"id": 6, "name": "Quarterly planning doc", "status": 1, "priority": 3, "due_date": "2026-01-06", "project_id": 2},
+  {"id": 7, "name": "Review onboarding checklist", "status": 0, "priority": null, "due_date": null, "project_id": 2},
+  {"id": 8, "name": "Old migration ticket", "status": 6, "priority": 3, "due_date": null, "project_id": 2},
+  {"id": 9, "name": "Order seed catalog", "status": 0, "priority": 1, "due_date": null, "project_id": 3},
+  {"id": 10, "name": "Call the dentist", "status": 0, "priority": 2, "due_date": null, "project_id": null}
+]}

@@ -1,0 +1,4 @@
+{
+  "type": "weather",
+  "config": {"location": "Chicago", "country": "US", "units": "imperial"}
+}

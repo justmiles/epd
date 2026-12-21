@@ -1,0 +1,61 @@
+{{- /*
+  Tasks + weather + date: the v1 dashboard as a baseline.
+  Providers: tasks and projects (http_json against the Tududi API), weather.
+
+  $project: "" shows every project, grouped, top $perProject tasks each.
+  A project name (case-insensitive substring) or numeric ID shows only that
+  project as a flat list of up to $maxTasks, titled with its name.
+*/ -}}
+{{- $project := "" -}}
+{{- $maxTasks := 15 -}}
+{{- $perProject := 3 -}}
+{{- $maxGroups := 4 -}}
+
+{{- define "pri" }}{{ $p := lower (toString (default "" .)) }}{{ if has $p (list "4" "urgent") }}^^{{ else if has $p (list "3" "high") }}^{{ else if has $p (list "1" "low") }}v{{ else }}={{ end }}{{ end -}}
+{{- define "name" }}{{ abbrev .len (replace "|" "/" (toString .name)) }}{{ end -}}
+
+{{- /* Tududi answers either a bare list or {"tasks": [...]}. */ -}}
+{{- $tasks := .tasks -}}{{ if kindIs "map" $tasks }}{{ $tasks = $tasks.tasks }}{{ end -}}
+{{- $projects := .projects -}}{{ if kindIs "map" $projects }}{{ $projects = $projects.projects }}{{ end -}}
+{{- $names := dict -}}
+{{- range $projects }}{{ $_ := set $names (toString (int .id)) .name }}{{ end -}}
+
+{{- $header := "Tududi Tasks" -}}
+{{- $only := "" -}}
+{{- if $project }}{{ $header = $project }}{{ range $projects }}{{ if and (not $only) (or (eq (toString (int .id)) $project) (contains (lower $project) (lower .name))) }}{{ $only = toString (int .id) }}{{ $header = .name }}{{ end }}{{ end }}{{ end -}}
+
+{{- /* Active only: drop completed (2) and archived (6). */ -}}
+{{- $active := list -}}
+{{- range $tasks }}{{ if not (has (lower (toString .status)) (list "2" "6" "done" "completed" "archived")) }}{{ if or (not $only) (eq (toString (int (default 0 .project_id))) $only) }}{{ $active = append $active . }}{{ end }}{{ end }}{{ end -}}
+{{- /* Priority first (urgent on top), then due date; unset values last. */ -}}
+{{- $active = $active | sortBy "due_date" | sortBy "-priority" -}}
+
+:::columns 8fr 17fr
+:::col
+![](widget:date?size=256x230&invert=true)
+
+![](widget:weather?provider=weather&size=256x150&invert=true)
+:::col
+![]({{ printf "widget:text?size=544x56&bold=false&invert=true&text=%s" (urlquery $header) }})
+
+{{ if not $active -}}
+_No active tasks._
+{{- else if $project -}}
+| Task | Pri |
+|------|-----|
+{{ range $i, $t := $active }}{{ if lt $i $maxTasks }}| {{ template "name" (dict "name" $t.name "len" 58) }} | {{ template "pri" $t.priority }} |
+{{ end }}{{ end }}
+{{- else -}}
+{{- $groups := groupBy "project_id" $active -}}
+{{- /* Projects ordered by their top task; tasks without a project last. */ -}}
+{{- $ordered := list -}}
+{{- range $groups }}{{ if .key }}{{ $ordered = append $ordered . }}{{ end }}{{ end -}}
+{{- range $groups }}{{ if not .key }}{{ $ordered = append $ordered . }}{{ end }}{{ end -}}
+| Task | Pri |
+|------|-----|
+{{ range $gi, $g := $ordered }}{{ if lt $gi $maxGroups -}}
+| **{{ if $g.key }}{{ get $names (toString (int $g.key)) | default (printf "Project %d" (int $g.key)) }}{{ else }}Other{{ end }}** | |
+{{ range $i, $t := $g.items }}{{ if lt $i $perProject }}| {{ template "name" (dict "name" $t.name "len" 46) }} | {{ template "pri" $t.priority }} |
+{{ end }}{{ end }}{{ end }}{{ end -}}
+{{- end }}
+:::
