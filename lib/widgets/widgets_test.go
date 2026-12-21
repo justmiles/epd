@@ -2,15 +2,18 @@ package widgets_test
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/justmiles/epd/lib/panel"
+	"github.com/justmiles/epd/lib/providers"
 	"github.com/justmiles/epd/lib/render"
 	"github.com/justmiles/epd/lib/widgets"
 )
@@ -109,6 +112,74 @@ func TestCalendarDrawsTheMonthAtTheRequestedSize(t *testing.T) {
 		t.Fatalf("calendar ink spans %v, want about 260x220", ink)
 	}
 	assertGolden(t, "calendar-260x220", f)
+}
+
+// chicagoMorning is a clear Chicago morning as the weather provider
+// normalizes it.
+var chicagoMorning = providers.Weather{
+	Temperature: 39.3, FeelsLike: 34.2, High: 42.9, Low: 29.6, Humidity: 72,
+	WindSpeed: 2.9, WindDirection: 135, Conditions: "Clear", Icon: "clear-day", IsDay: true,
+	Units: providers.WeatherUnits{Temperature: "°F", WindSpeed: "mph"}, Location: "Chicago",
+	UpdatedAt: "2026-01-02T09:00:00-06:00",
+}
+
+// weatherFrom serves reports by provider name; others are unknown.
+func weatherFrom(reports map[string]widgets.WeatherReport) func(string) (widgets.WeatherReport, error) {
+	return func(name string) (widgets.WeatherReport, error) {
+		r, ok := reports[name]
+		if !ok {
+			return widgets.WeatherReport{}, &providers.NotFoundError{Name: name}
+		}
+		return r, nil
+	}
+}
+
+func TestWeatherCardFromTheDefaultProvider(t *testing.T) {
+	o := options()
+	o.Weather = weatherFrom(map[string]widgets.WeatherReport{"weather": {Data: &chicagoMorning}})
+	f := mustRender(t, o, "![](widget:weather?size=300x150)")
+	assertGolden(t, "weather-300x150", f)
+}
+
+func TestWeatherCardFromANamedProvider(t *testing.T) {
+	rainy := chicagoMorning
+	rainy.Temperature, rainy.Conditions, rainy.Icon, rainy.Location = 12, "Light rain", "rain", "Paris"
+	rainy.Units.Temperature = "°C"
+	o := options()
+	o.Weather = weatherFrom(map[string]widgets.WeatherReport{
+		"weather": {Data: &chicagoMorning},
+		"paris":   {Data: &rainy},
+	})
+	f := mustRender(t, o, "![](widget:weather?provider=paris&size=300x150)")
+	assertGolden(t, "weather-named", f)
+}
+
+func TestWeatherCardMarksStaleData(t *testing.T) {
+	o := options()
+	o.Weather = weatherFrom(map[string]widgets.WeatherReport{
+		"weather": {Data: &chicagoMorning, Stale: true, Error: "open-meteo: 503 Service Unavailable"},
+	})
+	f := mustRender(t, o, "![](widget:weather?size=300x150)")
+	assertGolden(t, "weather-stale", f)
+}
+
+func TestWeatherCardWithoutDataSaysSo(t *testing.T) {
+	o := options()
+	o.Weather = weatherFrom(map[string]widgets.WeatherReport{
+		"weather": {Error: "open-meteo: dial tcp: connection refused"},
+	})
+	f := mustRender(t, o, "![](widget:weather?size=300x150)")
+	assertGolden(t, "weather-unavailable", f)
+}
+
+func TestWeatherFromAnUnknownProviderIsAnError(t *testing.T) {
+	o := options()
+	o.Weather = weatherFrom(nil)
+	_, err := renderMD(t, o, "![](widget:weather?provider=nope)")
+	var imgErr *render.ImageError
+	if !errors.As(err, &imgErr) || !strings.Contains(err.Error(), `"nope"`) {
+		t.Fatalf("err = %v, want an image error naming provider \"nope\"", err)
+	}
 }
 
 func TestClockShowsTheTimeAndDate(t *testing.T) {
