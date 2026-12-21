@@ -110,3 +110,15 @@ func TestCalendarDrawsTheMonthAtTheRequestedSize(t *testing.T) {
 	}
 	assertGolden(t, "calendar-260x220", f)
 }
+
+func TestClockShowsTheTimeAndDate(t *testing.T) {
+	f := mustRender(t, options(), "![](widget:clock?size=260x120)")
+	assertGolden(t, "clock-260x120", f)
+}
+
+func TestClock24HourFormat(t *testing.T) {
+	o := options()
+	o.Now = func() time.Time { return fixedNow.Add(8 * time.Hour).In(chicago) } // 17:04 local
+	f := mustRender(t, o, "![](widget:clock?size=260x120&format=24h)")
+	assertGolden(t, "clock-24h", f)
+}
