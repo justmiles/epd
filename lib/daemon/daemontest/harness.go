@@ -51,6 +51,7 @@ type config struct {
 	stateDir      string
 	clock         *clock.Fake
 	minInterval   time.Duration
+	refresh       daemon.RefreshTuning
 }
 
 // Option customises the harness.
@@ -71,6 +72,10 @@ func WithClock(c *clock.Fake) Option { return func(cfg *config) { cfg.clock = c 
 // WithMinInterval sets the minimum time between panel writes (default
 // daemon.DefaultMinInterval).
 func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInterval = d } }
+
+// WithRefreshTuning sets the partial/full refresh tuning (zero fields take
+// daemon.DefaultRefreshTuning).
+func WithRefreshTuning(t daemon.RefreshTuning) Option { return func(c *config) { c.refresh = t } }
 
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
@@ -93,6 +98,7 @@ func New(t testing.TB, opts ...Option) *Harness {
 		StateDir:    cfg.stateDir,
 		Token:       cfg.token,
 		MinInterval: cfg.minInterval,
+		Refresh:     cfg.refresh,
 		SkipFsync:   true,
 	})
 	if err != nil {

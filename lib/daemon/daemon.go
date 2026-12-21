@@ -38,6 +38,9 @@ type Options struct {
 	// MinInterval is the minimum time between panel writes; writes sooner
 	// than that are coalesced to the newest. Defaults to DefaultMinInterval.
 	MinInterval time.Duration
+	// Refresh tunes partial vs full refresh selection; zero fields take
+	// DefaultRefreshTuning.
+	Refresh RefreshTuning
 	// SkipFsync skips fsync on state writes. Writes stay atomic against a
 	// process crash but not a power cut. For tests only.
 	SkipFsync bool
@@ -70,7 +73,7 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("daemon: state dir: %w", err)
 	}
-	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval)
+	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.Refresh)
 	if err := c.restore(); err != nil {
 		// Start anyway: a server that cannot restore is still useful.
 		logf("%v", err)

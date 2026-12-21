@@ -28,12 +28,13 @@ type core struct {
 	closed  bool
 }
 
-func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval time.Duration) *core {
+func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval time.Duration, tuning RefreshTuning) *core {
 	c := &core{panel: p, clock: clk, store: st}
 	c.writer = &panelWriter{
 		panel:       p,
 		clock:       clk,
 		minInterval: minInterval,
+		tuning:      tuning.withDefaults(),
 		lock:        func() func() { c.mu.Lock(); return c.mu.Unlock },
 	}
 	return c
@@ -63,6 +64,8 @@ type showMarkdownInput struct {
 	Source   string `json:"source"`
 	// TTL is seconds (number) or a Go duration string; empty = no expiry.
 	TTL any `json:"ttl"`
+	// Refresh is auto (default), partial or full.
+	Refresh string `json:"refresh"`
 }
 
 // shown is the result of a successful push.
@@ -99,6 +102,10 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	if err != nil {
 		return nil, err
 	}
+	refresh, err := parseRefresh(in.Refresh)
+	if err != nil {
+		return nil, err
+	}
 	w, h := c.panel.Width(), c.panel.Height()
 	res, err := render.Markdown(in.Template, w, h)
 	if err != nil {
@@ -116,7 +123,7 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	defer c.mu.Unlock()
 	if err := c.pushLocked(
 		rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template},
-		&screen{pushedAt: c.clock.Now(), frame: res.Frame}, ttl,
+		&screen{pushedAt: c.clock.Now(), frame: res.Frame, refresh: refresh}, ttl,
 	); err != nil {
 		return nil, err
 	}
