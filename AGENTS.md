@@ -267,6 +267,14 @@ devbox shell        # Activates the pinned Go toolchain
 
 `devbox.json` pins all tooling versions. Use devbox rather than system Go to ensure reproducibility.
 
+### v2 server (`lib/daemon`)
+
+`epd serve` also runs the v2 HTTP server: REST under `/api/v1` and MCP (Streamable HTTP, mark3labs/mcp-go) at `/mcp`, on `--http-port`.
+
+- `lib/daemon/core.go` holds every operation once. `rest.go` and `mcp.go` are thin adapters over it. To add an operation: add a `core` method with a plain input struct, an `mcpTool` entry in `mcp.go` (routing-first description, read-only/destructive annotations), and a REST route in `rest.go`.
+- Error contract: `argError` is a caller mistake (REST 400, MCP protocol error). `overflowError` is REST 422 / MCP tool error, and both carry the preview PNG. Other errors are REST 500 / MCP tool error.
+- Test only through the public API, using the harness in `lib/daemon/daemontest`. `h := daemontest.New(t)` gives an in-process server with a fake panel (`h.Panel`), a fake clock (`h.Clock`), a temp state dir (`h.StateDir`), and the `h.REST(...)` / `h.MCP(t)` helpers. Options: `WithToken`, `WithPanelSize`, `WithStateDir` and `WithClock` (for restart tests).
+
 ---
 
 ## Adding a New Command
