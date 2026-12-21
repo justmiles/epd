@@ -54,6 +54,7 @@ var kinds = map[string]widget{
 	"calendar": {def: size{260, 220}, draw: drawCalendar},
 	"clock":    {def: size{260, 120}, draw: drawClock},
 	"date":     {def: size{240, 220}, draw: drawDate},
+	"text":     {def: size{760, 300}, draw: drawText},
 	"weather":  {def: size{300, 150}, draw: drawWeather},
 }
 

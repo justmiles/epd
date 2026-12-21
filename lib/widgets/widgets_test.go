@@ -184,7 +184,8 @@ func TestWeatherFromAnUnknownProviderIsAnError(t *testing.T) {
 
 func TestBadWidgetReferencesAreClearImageErrors(t *testing.T) {
 	cases := map[string]string{
-		"widget:calender":                `unknown widget "calender" (available: calendar, clock, date, weather)`,
+		"widget:calender":                `unknown widget "calender" (available: calendar, clock, date, text, weather)`,
+		"widget:text?size=200x100":       `text widget: the text parameter is required`,
 		"widget:date?invert=maybe":       `invert "maybe": want true or false`,
 		"widget:calendar?size=260":       `size "260": want WIDTHxHEIGHT`,
 		"widget:calendar?size=axb":       `size "axb": want WIDTHxHEIGHT`,
@@ -263,6 +264,16 @@ func TestInvertDrawsAnyWidgetWhiteOnBlack(t *testing.T) {
 		t.Fatalf("only %d white pixels inside the block, want the date drawn in white", white)
 	}
 	assertGolden(t, "date-inverted", f)
+}
+
+func TestTextIsDrawnAsLargeAsFitsWrappingWords(t *testing.T) {
+	f := mustRender(t, options(), "![](widget:text?size=760x300&text=Back+at+2pm+%28lunch%29)")
+
+	ink := inkBounds(f)
+	if ink.Dx() < 500 || ink.Dy() < 150 || ink.Dx() > 760 || ink.Dy() > 300 {
+		t.Fatalf("text ink spans %v, want it to fill most of 760x300", ink)
+	}
+	assertGolden(t, "text-760x300", f)
 }
 
 func TestClock24HourFormat(t *testing.T) {

@@ -13,6 +13,10 @@ const templateSyntax = "Templates are Go text/template producing GitHub Flavored
 	"groupBy (groupBy \"field\" list -> [{key, items}]) and tz (now | tz \"Europe/Paris\"). " +
 	"Data: {{ .time.now }} (server timezone) and {{ .time.timezone }}, plus each provider instance by name ({{ .weather.temperature }}; " +
 	"see list_providers / get_provider_data), with {{ .providers.<name>.stale }} and .error when its last fetch failed. " +
+	"Layout: \":::columns 1fr 2fr\", \":::col\" before each column, \":::\" to close. " +
+	"Images: ![](icon:NAME){width=N}, https: and data: PNGs, and widgets ![](widget:NAME?size=WxH): calendar, clock, " +
+	"date (large weekday/day/month block), text (&text={{ urlquery $msg }}, as large as fits), weather (&provider=NAME); " +
+	"any widget takes &invert=true for white on black. Body text has one size; use widget:text for big text. " +
 	"Bound list lengths (e.g. first 8) so content fits."
 
 // baselineMCPTools are the baseline tools (save, preview, activate, list,
