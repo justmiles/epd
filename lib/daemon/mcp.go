@@ -52,6 +52,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					mcp.Description("GitHub Flavored Markdown for the whole screen. Keep lists and tables short.")),
 				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
 				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
+				ttlParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
@@ -65,11 +66,30 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					Template: tmpl,
 					Title:    req.GetString("title", ""),
 					Source:   req.GetString("source", ""),
+					TTL:      req.GetArguments()["ttl"],
 				})
 				if err != nil {
 					return mcpError(err)
 				}
 				return mcpWithImage(res.Status, res.PNG)
+			},
+		},
+		{
+			tool: mcp.NewTool("clear",
+				mcp.WithDescription(
+					"Use this only when the user asks to blank the display. Replaces whatever is showing with a white screen "+
+						"that stays until the next push. To put new content up, call show_markdown directly instead; it replaces the screen."),
+				mcp.WithString("source", mcp.Description("Who is clearing (e.g. your agent or tool name), reported by get_status.")),
+				mcp.WithReadOnlyHintAnnotation(false),
+				mcp.WithDestructiveHintAnnotation(true),
+				mcp.WithOpenWorldHintAnnotation(false),
+			),
+			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				st, err := c.clear(clearInput{Source: req.GetString("source", "")})
+				if err != nil {
+					return mcpError(err)
+				}
+				return mcpJSON(st)
 			},
 		},
 		{
@@ -101,6 +121,14 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			},
 		},
 	}
+}
+
+// ttlParam is the optional TTL argument shared by every tool that shows a
+// screen. Values are passed to core untouched (parseTTL validates them).
+func ttlParam() mcp.ToolOption {
+	return mcp.WithString("ttl", mcp.Description(
+		"Optional time to live, as a duration (\"90s\", \"15m\", \"2h\") or seconds. When it expires the display returns "+
+			"to its default screen, not to an earlier push. Omit it for content that should stay until replaced."))
 }
 
 // mcpError maps core errors to MCP results. Argument errors are protocol

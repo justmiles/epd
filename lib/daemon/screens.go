@@ -110,5 +110,23 @@ func (c *core) expire(s *screen) {
 	}
 }
 
+// clearInput is the clear argument set.
+type clearInput struct {
+	Source string `json:"source"`
+}
+
+// clear blanks the panel until something else is shown.
+func (c *core) clear(in clearInput) (status, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	err := c.showLocked(&screen{
+		kind:     kindClear,
+		source:   in.Source,
+		pushedAt: c.clock.Now(),
+		frame:    panel.NewFrame(c.panel.Width(), c.panel.Height()),
+	}, 0)
+	return c.statusLocked(), err
+}
+
 // writePanelLocked hands f to the serialized panel queue.
 func (c *core) writePanelLocked(f *panel.Frame) error { return c.writer.write(f) }
