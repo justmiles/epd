@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"sync"
 
 	"github.com/justmiles/epd/lib/clock"
 	"github.com/justmiles/epd/lib/panel"
@@ -57,7 +56,7 @@ func New(opts Options) (*Server, error) {
 	if err := os.MkdirAll(opts.StateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("daemon: state dir: %w", err)
 	}
-	c := &core{panel: opts.Panel, clock: opts.Clock, mu: &sync.Mutex{}}
+	c := &core{panel: opts.Panel, clock: opts.Clock}
 
 	mux := http.NewServeMux()
 	mountREST(mux, c)

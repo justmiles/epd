@@ -18,7 +18,7 @@ type core struct {
 	panel panel.Panel
 	clock clock.Clock
 
-	mu      *sync.Mutex // serializes panel writes and guards current
+	mu      sync.Mutex // serializes panel writes and guards current
 	current *screen
 }
 
