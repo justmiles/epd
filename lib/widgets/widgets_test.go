@@ -184,7 +184,8 @@ func TestWeatherFromAnUnknownProviderIsAnError(t *testing.T) {
 
 func TestBadWidgetReferencesAreClearImageErrors(t *testing.T) {
 	cases := map[string]string{
-		"widget:calender":                `unknown widget "calender" (available: calendar, clock, weather)`,
+		"widget:calender":                `unknown widget "calender" (available: calendar, clock, date, weather)`,
+		"widget:date?invert=maybe":       `invert "maybe": want true or false`,
 		"widget:calendar?size=260":       `size "260": want WIDTHxHEIGHT`,
 		"widget:calendar?size=axb":       `size "axb": want WIDTHxHEIGHT`,
 		"widget:calendar?size=0x220":     `size "0x220": width and height must be 1-2000 pixels`,
@@ -226,6 +227,42 @@ func TestWidgetsComposeInsideColumns(t *testing.T) {
 func TestClockShowsTheTimeAndDate(t *testing.T) {
 	f := mustRender(t, options(), "![](widget:clock?size=260x120)")
 	assertGolden(t, "clock-260x120", f)
+}
+
+func TestDateShowsWeekdayDayAndMonthLarge(t *testing.T) {
+	f := mustRender(t, options(), "![](widget:date?size=240x220)")
+
+	ink := inkBounds(f)
+	if ink.Dx() > 240 || ink.Dy() > 220 || ink.Dy() < 150 {
+		t.Fatalf("date ink spans %v, want most of 240x220", ink)
+	}
+	assertGolden(t, "date-240x220", f)
+}
+
+func TestInvertDrawsAnyWidgetWhiteOnBlack(t *testing.T) {
+	f := mustRender(t, options(), "![](widget:date?size=240x220&invert=true)")
+
+	// The page is white; the inverted widget is a solid black block of
+	// exactly its size with white text inside.
+	ink := inkBounds(f)
+	if ink.Dx() != 240 || ink.Dy() != 220 {
+		t.Fatalf("inverted widget spans %v, want exactly 240x220", ink)
+	}
+	if !f.Black(ink.Min.X+1, ink.Min.Y+1) || !f.Black(ink.Max.X-2, ink.Max.Y-2) {
+		t.Fatal("corners of the inverted widget should be black")
+	}
+	white := 0
+	for y := ink.Min.Y; y < ink.Max.Y; y++ {
+		for x := ink.Min.X; x < ink.Max.X; x++ {
+			if !f.Black(x, y) {
+				white++
+			}
+		}
+	}
+	if white < 2000 {
+		t.Fatalf("only %d white pixels inside the block, want the date drawn in white", white)
+	}
+	assertGolden(t, "date-inverted", f)
 }
 
 func TestClock24HourFormat(t *testing.T) {
