@@ -2,15 +2,16 @@ package mdpng
 
 import (
 	"fmt"
+	"image"
 	"image/color"
 	"io"
 	"math"
-	"os"
 	"strings"
 
 	"github.com/fogleman/gg"
 	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
+	"golang.org/x/image/font"
 )
 
 // renderer walks a goldmark AST and draws onto a gg.Context.
@@ -27,11 +28,17 @@ type renderer struct {
 	listDepth     int
 	listIndex     []int // current item index per list depth (for ordered lists)
 	blockquote    int
-	inCodeBlock   bool
+
+	faces       map[faceKey]font.Face // cached embedded-font faces
+	inCodeBlock bool
 
 	// Layout state.
 	y          float64 // current Y position
+	left, top  float64 // origin of the current layout box (moves inside columns)
 	lineHeight float64
+
+	images map[imageKey]image.Image // resolved images, shared by all passes
+	err    error                    // first image error; aborts the render
 }
 
 func newRenderer(cfg *config, source []byte) *renderer {
@@ -52,6 +59,9 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 
 	// Measure pass to determine total height.
 	measuredHeight := r.measure(doc, contentWidth)
+	if r.err != nil {
+		return r.err
+	}
 
 	totalHeight := measuredHeight
 	if r.cfg.Height > 0 {
@@ -61,7 +71,8 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 	}
 
 	// Draw pass.
-	r.y = float64(r.cfg.Padding)
+	r.left, r.top = float64(r.cfg.Padding), float64(r.cfg.Padding)
+	r.y = r.top
 	r.resetStyle()
 	dc := gg.NewContext(r.cfg.Width, totalHeight)
 
@@ -81,7 +92,8 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 
 // measure runs a measurement-only pass and returns the total height needed.
 func (r *renderer) measure(doc ast.Node, contentWidth float64) int {
-	r.y = float64(r.cfg.Padding)
+	r.left, r.top = float64(r.cfg.Padding), float64(r.cfg.Padding)
+	r.y = r.top
 	r.resetStyle()
 	dc := gg.NewContext(r.cfg.Width, 10000)
 	r.loadFont(dc, false, false)
@@ -185,110 +197,14 @@ func (r *renderer) fontSize() float64 {
 }
 
 // loadFont sets the current font on the context based on style state.
+// Fonts are always the embedded Go fonts, so output never depends on
+// which fonts the host has installed.
 func (r *renderer) loadFont(dc *gg.Context, bold, italic bool) {
-	size := r.fontSize()
 	if r.heading > 0 {
 		bold = true
 	}
-
-	// fogleman/gg needs a TTF font loaded. We'll use the built-in
-	// basic font as a fallback and try to load system fonts.
-	// For simplicity, use LoadFontFace with common system font paths.
-	fontPath := findFont(bold, italic, r.codeInline > 0 || r.inCodeBlock)
-	if fontPath != "" {
-		if err := dc.LoadFontFace(fontPath, size); err == nil {
-			return
-		}
-	}
-	// Last resort: try any common font
-	for _, f := range fallbackFonts() {
-		if err := dc.LoadFontFace(f, size); err == nil {
-			return
-		}
-	}
-}
-
-// findFont returns a system TTF font path matching the desired style.
-func findFont(bold, italic, mono bool) string {
-	if mono {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-			"/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-			"/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
-			"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-			"/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-
-	if bold && italic {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-	if bold {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-			"/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-	if italic {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-
-	// Regular
-	paths := []string{
-		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-		"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-	}
-	for _, p := range paths {
-		if fileExists(p) {
-			return p
-		}
-	}
-	return ""
-}
-
-func fallbackFonts() []string {
-	return []string{
-		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-		"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-		"/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-		"/usr/share/fonts/TTF/DejaVuSans.ttf",
-		"/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-	}
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+	mono := r.codeInline > 0 || r.inCodeBlock
+	dc.SetFontFace(r.face(fontStyleFor(bold, italic, mono), r.fontSize()))
 }
 
 // walkNode recursively processes AST nodes.
@@ -305,7 +221,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		r.loadFont(dc, true, false)
 
 		// Add spacing before heading.
-		if r.y > float64(r.cfg.Padding) {
+		if r.y > r.top {
 			r.y += r.fontSize() * 0.5
 		}
 
@@ -317,7 +233,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		r.loadFont(dc, false, false)
 
 	case *ast.Paragraph:
-		if r.y > float64(r.cfg.Padding) {
+		if r.y > r.top {
 			r.y += r.fontSize() * 0.4
 		}
 		r.renderInlineChildren(n, dc, contentWidth, measureOnly)
@@ -329,10 +245,10 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 	case *ast.ThematicBreak:
 		r.y += r.fontSize() * 0.5
 		if !measureOnly {
-			xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20
+			xStart := r.left + float64(r.blockquote)*20
 			dc.SetColor(r.ruleColor())
 			dc.SetLineWidth(1)
-			dc.DrawLine(xStart, r.y, float64(r.cfg.Width-r.cfg.Padding), r.y)
+			dc.DrawLine(xStart, r.y, r.left+contentWidth, r.y)
 			dc.Stroke()
 		}
 		r.y += r.fontSize() * 0.5
@@ -351,7 +267,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		codeText := strings.Join(lines, "")
 		codeText = strings.TrimRight(codeText, "\n")
 
-		xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+		xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 
 		if !measureOnly {
 			// Draw code background.
@@ -385,7 +301,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 
 		if !measureOnly {
 			// Draw left border bar.
-			x := float64(r.cfg.Padding) + float64(r.blockquote-1)*20 + 4
+			x := r.left + float64(r.blockquote-1)*20 + 4
 			dc.SetColor(r.ruleColor())
 			dc.SetLineWidth(3)
 			dc.DrawLine(x, startY, x, r.y)
@@ -402,7 +318,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 			r.listIndex = append(r.listIndex, -1) // -1 means unordered
 		}
 
-		if r.y > float64(r.cfg.Padding) && r.listDepth == 1 {
+		if r.y > r.top && r.listDepth == 1 {
 			r.y += r.fontSize() * 0.3
 		}
 
@@ -418,7 +334,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 
 	case *ast.ListItem:
 		indent := float64(r.listDepth)*20 + float64(r.blockquote)*20
-		xStart := float64(r.cfg.Padding) + indent
+		xStart := r.left + indent
 
 		// Check if this list item has a task checkbox.
 		checkbox := r.findCheckbox(n)
@@ -471,7 +387,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		text := r.collectText(n)
 		if !measureOnly {
 			dc.SetColor(r.mutedColor())
-			xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*10
+			xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*10
 			w, _ := dc.MeasureString(text)
 			textY := r.y + r.fontSize()
 			dc.DrawString(text, xStart, textY)
@@ -484,6 +400,9 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 
 	case *east.TaskCheckBox:
 		// Handled as part of list item rendering above.
+
+	case *Columns:
+		r.renderColumns(n, dc, contentWidth, measureOnly)
 
 	case *east.Table:
 		r.renderTable(n, dc, contentWidth, measureOnly)
@@ -499,7 +418,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 // renderInlineChildren collects the text from inline children and draws it
 // with per-segment styling (bold, italic, code).
 func (r *renderer) renderInlineChildren(node ast.Node, dc *gg.Context, contentWidth float64, measureOnly bool) {
-	xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+	xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 	effectiveWidth := contentWidth - float64(r.listDepth)*20 - float64(r.blockquote)*20
 	r.renderInlineChildrenAt(node, dc, xStart, effectiveWidth, measureOnly)
 }
@@ -511,17 +430,25 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 		return
 	}
 
-	// Build styled words: each word carries its own style.
+	// Build styled words: each word carries its own style. Images are
+	// words of their own size.
 	type styledWord struct {
 		text          string
 		bold          bool
 		italic        bool
 		code          bool
 		strikethrough bool
+		img           image.Image
 	}
 
 	var words []styledWord
 	for _, seg := range segments {
+		if seg.image != nil {
+			if img := r.image(seg.image, int(effectiveWidth)); img != nil {
+				words = append(words, styledWord{img: img})
+			}
+			continue
+		}
 		segWords := strings.Fields(seg.text)
 		for _, w := range segWords {
 			words = append(words, styledWord{
@@ -539,6 +466,18 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 	}
 
 	lineSpacing := r.fontSize() * 1.5
+
+	// Lay out words into lines. A line is as tall as its tallest image (at
+	// least lineSpacing); text and images are centred vertically in it.
+	type placed struct {
+		word styledWord
+		x, w float64
+	}
+	type line struct {
+		words  []placed
+		height float64
+	}
+	lines := []line{{height: lineSpacing}}
 	curX := xStart
 
 	for i, word := range words {
@@ -551,7 +490,12 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 			r.codeInline--
 		}
 
-		wordW, _ := dc.MeasureString(word.text)
+		var wordW, wordH float64
+		if word.img != nil {
+			wordW, wordH = float64(word.img.Bounds().Dx()), float64(word.img.Bounds().Dy())
+		} else {
+			wordW, _ = dc.MeasureString(word.text)
+		}
 		spaceW, _ := dc.MeasureString(" ")
 
 		// Add space before word (except first word on a line).
@@ -561,31 +505,51 @@ func (r *renderer) renderInlineChildrenAt(node ast.Node, dc *gg.Context, xStart,
 
 		// Wrap to next line if needed.
 		if curX+wordW > xStart+effectiveWidth && curX > xStart {
-			r.y += lineSpacing
+			lines = append(lines, line{height: lineSpacing})
 			curX = xStart
 		}
 
-		if !measureOnly {
-			if word.strikethrough {
-				dc.SetColor(r.mutedColor())
-			} else {
-				dc.SetColor(r.textColor())
-			}
-			dc.DrawString(word.text, curX, r.y+r.fontSize())
-
-			// Draw strikethrough line.
-			if word.strikethrough {
-				lineY := r.y + r.fontSize()*0.65
-				dc.SetLineWidth(1)
-				dc.DrawLine(curX, lineY, curX+wordW, lineY)
-				dc.Stroke()
-			}
-		}
+		cur := &lines[len(lines)-1]
+		cur.words = append(cur.words, placed{word: word, x: curX, w: wordW})
+		cur.height = math.Max(cur.height, wordH)
 		curX += wordW
 	}
 
-	// Advance past the last line.
-	r.y += lineSpacing
+	for _, ln := range lines {
+		if !measureOnly {
+			textY := r.y + (ln.height-lineSpacing)/2
+			for _, p := range ln.words {
+				word := p.word
+				if word.img != nil {
+					b := word.img.Bounds()
+					dc.DrawImage(word.img, int(p.x)-b.Min.X, int(r.y+(ln.height-float64(b.Dy()))/2)-b.Min.Y)
+					continue
+				}
+				if word.code {
+					r.codeInline++
+				}
+				r.loadFont(dc, word.bold, word.italic)
+				if word.code {
+					r.codeInline--
+				}
+				if word.strikethrough {
+					dc.SetColor(r.mutedColor())
+				} else {
+					dc.SetColor(r.textColor())
+				}
+				dc.DrawString(word.text, p.x, textY+r.fontSize())
+
+				// Draw strikethrough line.
+				if word.strikethrough {
+					lineY := textY + r.fontSize()*0.65
+					dc.SetLineWidth(1)
+					dc.DrawLine(p.x, lineY, p.x+p.w, lineY)
+					dc.Stroke()
+				}
+			}
+		}
+		r.y += ln.height
+	}
 
 	// Restore default font.
 	r.loadFont(dc, false, false)
@@ -598,6 +562,7 @@ type inlineSegment struct {
 	code          bool
 	strikethrough bool
 	link          string
+	image         *ast.Image // set for image segments (text is empty)
 }
 
 // collectInlineSegments walks inline children to gather styled text segments.
@@ -670,6 +635,13 @@ func (r *renderer) walkInline(node ast.Node, segments *[]inlineSegment) {
 				link: string(n.URL(r.source)),
 			})
 
+		case *ast.Image:
+			if r.cfg.Images == nil {
+				r.walkInline(n, segments) // alt text
+				continue
+			}
+			*segments = append(*segments, inlineSegment{image: n})
+
 		case *ast.RawHTML:
 			// Skip raw HTML.
 
@@ -715,7 +687,7 @@ func (r *renderer) collectTextRecursive(node ast.Node, buf *strings.Builder) {
 
 // drawWrappedText draws text at the default X position with word wrapping.
 func (r *renderer) drawWrappedText(dc *gg.Context, text string, width float64, measureOnly bool) {
-	xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+	xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 	effectiveWidth := width - float64(r.listDepth)*20 - float64(r.blockquote)*20
 	r.drawWrappedTextAt(dc, text, xStart, effectiveWidth, measureOnly)
 }
@@ -783,7 +755,7 @@ type tableRow struct {
 func (r *renderer) renderTable(table *east.Table, dc *gg.Context, contentWidth float64, measureOnly bool) {
 	r.y += r.fontSize() * 0.4
 
-	xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+	xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 	effectiveWidth := contentWidth - float64(r.listDepth)*20 - float64(r.blockquote)*20
 
 	// Collect table data: header row + body rows.
@@ -793,13 +765,9 @@ func (r *renderer) renderTable(table *east.Table, dc *gg.Context, contentWidth f
 	for child := table.FirstChild(); child != nil; child = child.NextSibling() {
 		switch section := child.(type) {
 		case *east.TableHeader:
-			// The header contains a single TableRow with the header cells.
-			for row := section.FirstChild(); row != nil; row = row.NextSibling() {
-				if tr, ok := row.(*east.TableRow); ok {
-					cells, text := r.collectRowCellNodes(tr)
-					rows = append(rows, tableRow{cells: cells, text: text, isHeader: true})
-				}
-			}
+			// goldmark puts the header cells directly under TableHeader.
+			cells, text := r.collectRowCellNodes(section)
+			rows = append(rows, tableRow{cells: cells, text: text, isHeader: true})
 			// Collect alignments from the table.
 			alignments = table.Alignments
 		case *east.TableRow:
@@ -1003,7 +971,7 @@ func (r *renderer) renderTableCell(dc *gg.Context, cell *east.TableCell, cellX, 
 }
 
 // collectRowCellNodes collects cell AST nodes and their plain text from a table row.
-func (r *renderer) collectRowCellNodes(row *east.TableRow) ([]*east.TableCell, []string) {
+func (r *renderer) collectRowCellNodes(row ast.Node) ([]*east.TableCell, []string) {
 	var cells []*east.TableCell
 	var texts []string
 	for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
