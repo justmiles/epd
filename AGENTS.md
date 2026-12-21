@@ -109,7 +109,7 @@ To add a command:
 ## Content guidelines
 
 - 800x480, no chrome: the template owns every pixel. Check `render_preview` for `overflow_px: 0`.
-- Bound every list (`$maxTasks`, `lt $i 8`); provider data grows.
+- Bound every list (`$maxRows`, `lt $i 8`); provider data grows.
 - Body text has one size (14pt); headings are only slightly larger. Big text and dense visuals come from widgets (`text`, `date`, `clock`, `calendar`, `weather`); `invert=true` gives white-on-black blocks.
 - Use ASCII or icons for symbols: the panel font lacks emoji. In table cells a lone `-` renders empty; use another marker.
 

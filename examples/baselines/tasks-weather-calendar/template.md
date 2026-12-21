@@ -4,10 +4,12 @@
 
   $project: "" shows every project, grouped, top $perProject tasks each.
   A project name (case-insensitive substring) or numeric ID shows only that
-  project as a flat list of up to $maxTasks, titled with its name.
+  project as a flat list of up to $maxRows tasks, titled with its name.
+  $maxRows: table rows (project headings + tasks) that fit under the title
+  on the 480 px panel; 14 overflows.
 */ -}}
 {{- $project := "" -}}
-{{- $maxTasks := 15 -}}
+{{- $maxRows := 13 -}}
 {{- $perProject := 3 -}}
 {{- $maxGroups := 4 -}}
 
@@ -43,19 +45,20 @@ _No active tasks._
 {{- else if $project -}}
 | Task | Pri |
 |------|-----|
-{{ range $i, $t := $active }}{{ if lt $i $maxTasks }}| {{ template "name" (dict "name" $t.name "len" 58) }} | {{ template "pri" $t.priority }} |
+{{ range $i, $t := $active }}{{ if lt $i $maxRows }}| {{ template "name" (dict "name" $t.name "len" 58) }} | {{ template "pri" $t.priority }} |
 {{ end }}{{ end }}
 {{- else -}}
 {{- $groups := groupBy "project_id" $active -}}
 {{- /* Projects ordered by their top task; tasks without a project last. */ -}}
 {{- $ordered := list -}}
+{{- $rows := 0 -}}
 {{- range $groups }}{{ if .key }}{{ $ordered = append $ordered . }}{{ end }}{{ end -}}
 {{- range $groups }}{{ if not .key }}{{ $ordered = append $ordered . }}{{ end }}{{ end -}}
 | Task | Pri |
 |------|-----|
-{{ range $gi, $g := $ordered }}{{ if lt $gi $maxGroups -}}
-| **{{ if $g.key }}{{ get $names (toString (int $g.key)) | default (printf "Project %d" (int $g.key)) }}{{ else }}Other{{ end }}** | |
-{{ range $i, $t := $g.items }}{{ if lt $i $perProject }}| {{ template "name" (dict "name" $t.name "len" 46) }} | {{ template "pri" $t.priority }} |
+{{ range $gi, $g := $ordered }}{{ if and (lt $gi $maxGroups) (lt $rows (sub $maxRows 1)) -}}
+{{ $rows = add $rows 1 }}| **{{ if $g.key }}{{ get $names (toString (int $g.key)) | default (printf "Project %d" (int $g.key)) }}{{ else }}Other{{ end }}** | |
+{{ range $i, $t := $g.items }}{{ if and (lt $i $perProject) (lt $rows $maxRows) }}{{ $rows = add $rows 1 }}| {{ template "name" (dict "name" $t.name "len" 46) }} | {{ template "pri" $t.priority }} |
 {{ end }}{{ end }}{{ end }}{{ end -}}
 {{- end }}
 :::
