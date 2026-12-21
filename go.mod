@@ -4,8 +4,6 @@ go 1.23.0
 
 require (
 	github.com/Masterminds/sprig/v3 v3.3.0
-	github.com/briandowns/openweathermap v0.16.0
-	github.com/disintegration/imaging v1.6.2
 	github.com/fogleman/gg v1.3.0
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0
 	github.com/mark3labs/mcp-go v0.43.2
@@ -15,8 +13,6 @@ require (
 	github.com/stianeikeland/go-rpio/v4 v4.4.0
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/image v0.0.0-20200927104501-e162460cd6b5
-	google.golang.org/grpc v1.72.0
-	google.golang.org/protobuf v1.36.6
 )
 
 require (
@@ -39,9 +35,7 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/crypto v0.33.0 // indirect
 	golang.org/x/net v0.35.0 // indirect
-	golang.org/x/sys v0.30.0 // indirect
 	golang.org/x/text v0.22.0 // indirect
-	google.golang.org/genproto/googleapis/rpc v0.0.0-20250218202821-56aae31c358a // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 

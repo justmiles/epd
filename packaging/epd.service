@@ -1,11 +1,16 @@
 [Unit]
-Description=Electronic Paper Display (EPD) gRPC Daemon
+Description=Electronic Paper Display (EPD) server (REST + MCP)
 After=network.target
 
 [Service]
 Type=simple
 EnvironmentFile=/etc/default/epd
-ExecStart=/usr/bin/epd serve --device ${EPD_DEVICE} --port ${EPD_PORT}
+# All settings come from the environment file (EPD_DEVICE, EPD_HTTP_PORT,
+# EPD_API_TOKEN, EPD_STATE_DIR, EPD_TIMEZONE, ...).
+ExecStart=/usr/bin/epd serve
+# Creates /var/lib/epd (mode 0750) if missing; the package creates it too.
+StateDirectory=epd
+StateDirectoryMode=0750
 Restart=on-failure
 RestartSec=5
 

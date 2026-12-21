@@ -38,12 +38,18 @@ packaging/              systemd unit, /etc/default/epd, deb scripts
 
 ```bash
 devbox shell                       # pinned Go toolchain
-CGO_ENABLED=0 go build ./... && go vet ./... && go test ./...
+make build                         # go build -o epd .
+CGO_ENABLED=0 go build ./... && go vet ./... && go test ./...   # or: make test
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o /dev/null .   # Pi Zero target
 ```
 
 Releases: Drone runs goreleaser on `v*` tags (linux/amd64 and linux/armv6
-tarballs, armv6 `.deb` with the systemd unit and `/etc/default/epd`).
+tarballs, armv6 `.deb`). The `.deb` installs the systemd unit
+(`packaging/epd.service`, runs `epd serve`), `/etc/default/epd` (from
+`packaging/epd.env`, mode 0600: `EPD_DEVICE`, `EPD_HTTP_PORT`,
+`EPD_API_TOKEN`, `EPD_STATE_DIR`, `EPD_TIMEZONE`, plus commented tuning vars)
+and creates `/var/lib/epd` (0750). Provider secrets never go in the env file;
+they are set with `epd provider set ... --secret K=V`.
 
 Golden images are regenerated only on purpose with `-update` (per package:
 `lib/render -run Golden`, `lib/widgets`, `examples/baselines`). Look at every
@@ -67,6 +73,18 @@ mismatch dumps and are gitignored.
 - Schedule (`schedule.go`, `schedule.json`): `set_schedule` (`PUT /api/v1/schedule`, body `{"rules":[{"baseline":"focus","days":["mon","tue"],"start":"09:00","end":"17:00"}],"default":"away"}`; `days` omitted = every day, `end` exclusive, `24:00` allowed, end before start wraps past midnight) and `get_schedule` (`GET /api/v1/schedule`). First matching rule wins, else the default; unknown baselines are rejected, and a baseline the schedule uses cannot be deleted. A boundary timer (`armScheduleLocked`/`onBoundary`) switches via `applySchedule` -> `setActiveLocked`, so a push stays on screen. `activate_baseline` calls `holdLocked`: a manual hold until the next boundary. `get_status.schedule` reports `current_rule` (null = default), `baseline`, `next_change`, `manual_hold`, `hold_until`, `error`. Set `schedGen++` when something invalidates an in-flight scheduled render.
 - Settings (`settings.go`, `settings.json`): `get_settings` / `set_settings` (`GET|PATCH /api/v1/settings`): `timezone`, `render_interval` (>= 1m), `min_interval`, `refresh` {`partial_max_area` (0,1], `full_every` >= 1, `full_max_age` >= 1m} (live in `c.writer.tuning`); durations are Go strings or seconds. `Options` (from `epd serve --timezone/--render-interval/--min-interval/--refresh-partial-max-area/--refresh-full-every/--refresh-full-max-age`, env `EPD_TIMEZONE`, `EPD_RENDER_INTERVAL`, `EPD_MIN_INTERVAL`, `EPD_REFRESH_PARTIAL_MAX_AREA`, `EPD_REFRESH_FULL_EVERY`, `EPD_REFRESH_FULL_MAX_AGE`) seed them; only fields changed through the API are persisted, and those win on restart. A timezone change re-evaluates the schedule and re-renders the active baseline. To add a setting: a field in `settingsRecord`/`settingsView`/`settingsInput`/`settingsChange`, parse it in `parseSettings`, make it live in `applySettingsLocked`.
 - Test only through the public API, using the harness in `lib/daemon/daemontest`. `h := daemontest.New(t)` gives an in-process server with a fake panel (`h.Panel`), a fake clock (`h.Clock`), a temp state dir (`h.StateDir`), and the `h.REST(...)` / `h.MCP(t)` helpers. Options: `WithToken`, `WithPanelSize`, `WithMinInterval`, `WithRenderInterval`, `WithLocation` (seed timezone), `WithStateDir` and `WithClock` (for restart tests; close the old server first with `h.Server.Close()`), and `WithHTTPClient` (point outbound fetches at an `httptest.NewTLSServer`), and `WithProviderEndpoints` (weather backends -> httptest servers).
+
+## CLI (`cmd/`, `lib/client`)
+
+Every command except `serve` is a REST client: global `--server`
+(`EPD_SERVER`, default `http://localhost:8080`) and `--token`
+(`EPD_API_TOKEN`). The command list lives in `SKILL.md` (Operations table).
+To add a command:
+
+1. Add the operation to the server first (core method, MCP tool, REST route), then a method to `lib/client`.
+2. Add a `newXxxCmd(r *remote)` constructor in `cmd/client.go` and register it in `addClientCommands`. Use `r.client()`; never open the panel outside `serve` (`cmd/gpio_test.go` guards this).
+3. Return errors from `RunE` (they exit non-zero); use `readInput` for file-or-stdin arguments.
+4. Test the command against `daemontest` with the `newCLI` helper in `cmd/cli_test.go`.
 
 ## Renderer (`lib/render`, `lib/md-png`, `lib/icons`, `lib/widgets`)
 
@@ -92,7 +110,7 @@ mismatch dumps and are gitignored.
 
 ## Supported displays
 
-Only `epd7in5v2` (tested on a Raspberry Pi Zero). A new model implements `lib/panel.Panel` in `lib/epd<model>/` and is selected in `cmd/serve.go`; nothing above the panel assumes 800x480 (`get_status` reports the size).
+Only `epd7in5v2` (tested on a Raspberry Pi Zero). A new model implements `lib/panel.Panel` in `lib/epd<model>/` and is selected in `openPanel` (`cmd/serve.go`); nothing above the panel assumes 800x480 (`get_status` reports the size).
 
 ---
 

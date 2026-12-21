@@ -34,11 +34,17 @@ Server configuration (`/etc/default/epd`, or `epd serve` flags):
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
+| `EPD_DEVICE` | `epd7in5v2` | Panel model |
 | `EPD_HTTP_PORT` | `8080` | REST + MCP port |
 | `EPD_API_TOKEN` | unset | If set, every request needs `Authorization: Bearer <token>` |
 | `EPD_STATE_DIR` | `/var/lib/epd` | Baselines, providers, secrets, schedule, history |
 | `EPD_TIMEZONE` | `UTC` | Initial timezone (changeable via settings) |
 | `EPD_RENDER_INTERVAL`, `EPD_MIN_INTERVAL` | `15m`, `30s` | Initial baseline re-render and minimum redraw intervals |
+
+Refresh tuning (`EPD_REFRESH_*`) is commented in the file. The package
+installs it mode 0600 and creates `/var/lib/epd`. API keys and tokens for
+providers do not go here: set them as provider secrets
+(`epd provider set NAME ... --secret api_key=...`).
 
 Without a token the API is open to anyone who can reach the port; keep it on
 a private network or set one.
@@ -49,9 +55,19 @@ a private network or set one.
 export EPD_SERVER=http://DISPLAY_HOST:8080   # and EPD_API_TOKEN if set
 
 printf '# Deploy finished\n\n- api: ok\n- web: ok\n' | epd push --ttl 30m
-epd screen get -o now.png
+epd image photo.png                   # image file or https URL (--no-dither)
+epd screen get -o now.png             # status + current frame
+epd history && epd reshow <id>
+epd baseline preview home.md -o preview.png
+epd baseline save home home.md && epd baseline activate home
+epd provider set weather --type weather --config '{"location":"60601","country":"US"}'
+epd schedule set schedule.json
+epd settings set timezone=America/Chicago
 curl -s "$EPD_SERVER/api/v1/status"
 ```
+
+Commands exit non-zero with the server's message on API errors (overflow
+errors report the overflow in px). `epd --help` lists every command.
 
 Add the MCP server to your agent with URL `http://DISPLAY_HOST:8080/mcp`
 (plus the bearer header if you set a token).

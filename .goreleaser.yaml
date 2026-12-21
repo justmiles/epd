@@ -43,7 +43,7 @@ nfpms:
     vendor: justmiles
     homepage: https://github.com/justmiles/epd
     maintainer: justmiles
-    description: Electronic Paper Display daemon with gRPC interface
+    description: Electronic Paper Display server with a REST API and MCP endpoint
     license: MIT
     contents:
       - src: packaging/epd.service
@@ -52,6 +52,12 @@ nfpms:
       - src: packaging/epd.env
         dst: /etc/default/epd
         type: config|noreplace
+        file_info:
+          mode: 0600
+      - dst: /var/lib/epd
+        type: dir
+        file_info:
+          mode: 0750
     scripts:
       postinstall: packaging/postinstall.sh
       preremove: packaging/preremove.sh
