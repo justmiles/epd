@@ -1,0 +1,7 @@
+{"latitude": 41.85, "longitude": -87.65, "timezone": "America/Chicago", "utc_offset_seconds": -21600,
+ "current": {"time": "2026-01-02T09:00", "interval": 900, "temperature_2m": 59.2, "apparent_temperature": 57.1,
+   "relative_humidity_2m": 72, "weather_code": 3, "is_day": 1, "wind_speed_10m": 2.9, "wind_direction_10m": 135},
+ "daily": {"time": ["2026-01-02", "2026-01-03", "2026-01-04"], "weather_code": [3, 61, 2],
+   "temperature_2m_max": [62.1, 55, 50], "temperature_2m_min": [48.4, 44, 40], "precipitation_probability_max": [5, 52, 10],
+   "sunrise": ["2026-01-02T07:18", "2026-01-03T07:18", "2026-01-04T07:18"],
+   "sunset": ["2026-01-02T16:30", "2026-01-03T16:31", "2026-01-04T16:32"]}}

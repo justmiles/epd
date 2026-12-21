@@ -1,275 +1,58 @@
-# AGENTS.md — `epd` Project Guide
+# AGENTS.md - `epd` project guide
 
-> This file is the authoritative reference for AI agents working in this repository.
-> Read it in full before making any changes.
+`epd` is a display server for a Waveshare 7.5" e-paper panel on a Raspberry
+Pi. `epd serve` is the only process that touches the hardware; it serves
+REST (`/api/v1`) and MCP (`/mcp`) on one HTTP port. Every other `epd`
+command is a REST client (`--server`/`EPD_SERVER`, `--token`/`EPD_API_TOKEN`).
 
----
+**The panel is 800x480, 1-bit.** Every screen, example and test fixture must
+fit it: short headings, a few bullets, small tables, bounded lists.
+Overflow is rejected, never clipped.
 
-## What This Project Is
+- Using the display (tools, endpoints, CLI, template syntax, widgets,
+  providers, schedule, settings): `SKILL.md`. It is the single reference;
+  update it with any user-visible change.
+- Humans, install and v1 migration: `README.md`.
+- Example baselines: `examples/baselines/<name>/` (provider JSON, `template.md`, README).
 
-`epd` is a Go CLI that drives **Waveshare e-paper displays** (EPDs). It can:
-- Talk directly to a locally connected display via Raspberry Pi GPIO.
-- Push content to a remote display over **gRPC** (TCP `:50051`).
-
-**Display resolution: 800 × 480 pixels.** This is very limited screen space. Always keep content short and concise. No walls of text — prefer brief summaries, small tables, or compact bullet lists.
-
----
-
-## Repository Layout
-
-```
-epd/
-├── main.go                   # Entry point — calls cmd.Execute()
-├── cmd/                      # Cobra CLI commands
-│   ├── root.go               # Global flags: --device, --initialize, --sleep, --debug
-│   ├── clear.go              # epd clear
-│   ├── image.go              # epd display-image
-│   ├── text.go               # epd display-text
-│   ├── refresh-dashboard.go  # epd refresh-dashboard
-│   └── serve.go              # epd serve (gRPC daemon)
-├── lib/
-│   ├── dashboard/            # Dashboard image generation (header + GFM body + weather)
-│   │   ├── dashboard.go      # Core rendering logic
-│   │   ├── epd.go            # EPDOptions / WithEPD option
-│   │   ├── openweather.go    # OpenWeatherMap API integration
-│   │   ├── icons.go          # Weather icon rendering
-│   │   └── utilities.go      # Image/font helpers
-│   ├── display/              # Display abstraction layer
-│   │   ├── display.go        # Service interface (DisplayImage, DisplayText, Clear, Sleep, Close)
-│   │   ├── local.go          # LocalDisplay — GPIO via go-rpio
-│   │   └── remote.go         # RemoteDisplay — gRPC client
-│   ├── epd/                  # Low-level EPD device drivers
-│   ├── epd7in5v2/            # Driver for the 7.5" v2 Waveshare display
-│   ├── md-png/               # Markdown → PNG renderer (uses goldmark + gg)
-│   ├── tududi/               # Tududi task provider (HTTP client + Markdown formatter)
-│   └── server/               # gRPC server implementation
-├── proto/
-│   ├── epd.proto             # Protobuf service definition
-│   └── epdpb/               # Generated Go protobuf/gRPC code (do not edit)
-├── packaging/                # Systemd service file + Debian packaging scripts
-├── devbox.json               # Devbox dev environment
-├── .goreleaser.yaml          # Release pipeline (linux/amd64 + linux/armv6 + .deb)
-├── .drone.yml                # CI: goreleaser on git tag push
-└── Makefile                  # make build / make proto
-```
-
----
-
-## Architecture
+## Layout
 
 ```
-┌──────────────────┐       gRPC (TCP :50051)       ┌──────────────────────┐
-│  Client machine  │ ─────────────────────────────▶ │  Raspberry Pi        │
-│  (any platform)  │                                 │  epd serve           │
-│                  │                                 │  ├─ GPIO → e-Paper   │
-└──────────────────┘                                 └──────────────────────┘
+main.go                 cmd.Execute
+cmd/                    cobra: serve (hardware + server) and the REST client commands
+lib/daemon/             the server: core operations, REST + MCP adapters, screen manager, store
+lib/daemon/daemontest/  in-process test harness (fake panel, fake clock, temp state dir)
+lib/client/             REST client used by cmd/
+lib/render/             template output -> 1-bit frame (images, overflow, error marker)
+lib/md-png/             goldmark GFM -> PNG, columns block
+lib/tmpl/               Go text/template + Sprig + where/sortBy/groupBy/tz
+lib/providers/          provider registry, secrets, http_json, weather backends
+lib/widgets/            widget: images (calendar, clock, date, text, weather)
+lib/icons/              bundled 1-bit icon set (icon:NAME)
+lib/panel/, lib/epd7in5v2/  panel interface, fake, and the 7in5v2 driver
+examples/baselines/     example baselines + their install-and-render test
+packaging/              systemd unit, /etc/default/epd, deb scripts
 ```
 
-- When `--device` is a `host:port` string, the CLI auto-detects **remote mode** and communicates over gRPC.
-- Otherwise it drives **local hardware** via GPIO.
-- The `display.Service` interface abstracts both backends — new commands should use it rather than calling local or remote code directly.
-
----
-
-## Key Abstractions
-
-### `display.Service` interface (`lib/display/display.go`)
-```go
-type Service interface {
-    DisplayImage(pngData []byte) error
-    DisplayText(text string) error
-    Clear() error
-    Sleep() error
-    Close() error
-}
-```
-Use `display.IsRemote(device)` to branch between local and remote paths. `LocalDisplay` and `RemoteDisplay` both satisfy this interface.
-
-### `dashboard.Dashboard` (`lib/dashboard/dashboard.go`)
-Creates a 800×480 PNG from:
-- A **header** text line (date, header text, optional weather widget)
-- A **body** rendered from GitHub Flavored Markdown (goldmark)
-
-Constructed with functional options:
-```go
-d, err := dashboard.NewDashboard(
-    dashboard.WithWeatherAPI(&weatherAPIOptions),
-)
-err = d.Generate("output.png", headerText, bodyText)
-```
-
-### `newDisplayService` (`cmd/root.go` area)
-Factory used by commands to obtain the correct `display.Service` (local vs. remote). Always use this; don't construct `LocalDisplay` or `RemoteDisplay` directly in command code.
-
----
-
-## CLI Reference
-
-### Global Flags
-
-| Flag | Short | Env Var | Default | Description |
-|------|-------|---------|---------|-------------|
-| `--device` | `-d` | `EPD_DEVICE` | `epd7in5v2` | Device type or `host:port` for remote |
-| `--initialize` | `-i` | — | `false` | Wake device from sleep before update |
-| `--sleep` | `-s` | — | `false` | Put device to sleep after update |
-| `--debug` | — | — | `false` | Enable debug logging |
-
-### Commands
-
-| Command | Description |
-|---------|-------------|
-| `epd clear` | Clear display to white |
-| `epd display-image <path>` | Display a PNG file |
-| `epd display-text <text...>` | Render and display plain text |
-| `epd refresh-dashboard` | Generate and push a dashboard (header + GFM body + weather) |
-| `epd serve` | Run gRPC daemon on the Raspberry Pi (`--port`, default `50051`) |
-
-#### `refresh-dashboard` flags
-
-| Flag | Env Var | Default | Description |
-|------|---------|---------|-------------|
-| `--header-text` | `EPD_HEADER_TEXT` | `""` | Header line text |
-| `--body-text` | `EPD_BODY_TEXT` | `""` | Inline text **or** path to a `.md` file |
-| `--weather-api-key` | `EPD_WEATHER_API_KEY` | `""` | OpenWeatherMap API key |
-| `--weather-zip` | `EPD_WEATHER_ZIP` | `60601` | ZIP code |
-| `--weather-country` | `EPD_WEATHER_COUNTRY` | `US` | Country code |
-| `--weather-language` | `EPD_WEATHER_LANGUAGE` | `EN` | Weather language |
-| `--weather-temp-unit` | `EPD_WEATHER_TEMP_UNIT` | `F` | `F` or `C` |
-| `--location` | `EPD_LOCATION` | `America/Chicago` | IANA timezone for date display |
-| `--preview` | — | `false` | Write `dashboard-image.png` locally; do not push to display |
-| `--tududi-url` | `TUDUDI_URL` | `""` | Tududi base URL (e.g. `http://localhost:3004`) |
-| `--tududi-api-token` | `TUDUDI_API_TOKEN` | `""` | Tududi API bearer token |
-| `--tududi-project` | `TUDUDI_PROJECT` | `""` | Show only tasks in this project (ID or name) |
-| `--tududi-max-tasks` | `TUDUDI_MAX_TASKS` | `15` | Max tasks to display |
-
----
-
-## Environment Variables
-
-| Variable | Flag equivalent | Notes |
-|----------|-----------------|-------|
-| `EPD_DEVICE` | `--device` | Set to `host:port` for remote mode |
-| `EPD_HEADER_TEXT` | `--header-text` | |
-| `EPD_BODY_TEXT` | `--body-text` | Inline text or file path |
-| `EPD_WEATHER_API_KEY` | `--weather-api-key` | From openweathermap.org |
-| `EPD_WEATHER_ZIP` | `--weather-zip` | |
-| `EPD_WEATHER_COUNTRY` | `--weather-country` | |
-| `EPD_WEATHER_LANGUAGE` | `--weather-language` | |
-| `EPD_WEATHER_TEMP_UNIT` | `--weather-temp-unit` | |
-| `EPD_LOCATION` | `--location` | IANA timezone string |
-| `TUDUDI_URL` | `--tududi-url` | Tududi base URL |
-| `TUDUDI_API_TOKEN` | `--tududi-api-token` | Bearer token from Tududi Settings → API Tokens |
-| `TUDUDI_PROJECT` | `--tududi-project` | Project ID (integer) or name substring |
-| `TUDUDI_MAX_TASKS` | `--tududi-max-tasks` | Defaults to 15 |
-
-> **Dev environment**: `.envrc` (loaded by direnv/devbox) pre-sets `EPD_DEVICE` to the Tailscale IP of the Pi and a weather API key. Do not commit secrets.
-
----
-
-## Agent Workflows
-
-### Push content to the remote display
+## Build and test
 
 ```bash
-# Display a generated PNG
-epd display-image --device <host>:50051 output.png
-
-# Display a short text message
-epd display-text --device <host>:50051 "Build passed ✓"
-
-# Refresh dashboard from a Markdown file
-epd refresh-dashboard --device <host>:50051 \
-  --header-text "System Status" \
-  --body-text /tmp/status.md
+devbox shell                       # pinned Go toolchain
+CGO_ENABLED=0 go build ./... && go vet ./... && go test ./...
+CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o /dev/null .   # Pi Zero target
 ```
 
-### Generate a Markdown dashboard and push remotely
+Releases: Drone runs goreleaser on `v*` tags (linux/amd64 and linux/armv6
+tarballs, armv6 `.deb` with the systemd unit and `/etc/default/epd`).
 
-```bash
-cat > /tmp/status.md << 'EOF'
-| Service | Status |
-|---------|--------|
-| API     | ✅ Up  |
-| DB      | ✅ Up  |
-| Cache   | ⚠️ Degraded |
-EOF
+Golden images are regenerated only on purpose with `-update` (per package:
+`lib/render -run Golden`, `lib/widgets`, `examples/baselines`). Look at every
+changed PNG with an image viewer before committing; `*.actual.png` are
+mismatch dumps and are gitignored.
 
-epd refresh-dashboard \
-  --device <host>:50051 \
-  --header-text "System Status" \
-  --body-text /tmp/status.md
-```
+## Server (`lib/daemon`)
 
-### Preview without a physical display
-
-```bash
-epd refresh-dashboard \
-  --header-text "Preview" \
-  --body-text content.md \
-  --preview
-# Writes: dashboard-image.png in the current directory
-```
-
-### Clear the display
-
-```bash
-epd clear --device <host>:50051
-```
-
-### Push Tududi tasks to the display
-
-```bash
-# Show all active tasks from Tududi
-epd refresh-dashboard \
-  --device <host>:50051 \
-  --header-text "Tasks" \
-  --tududi-url "$TUDUDI_URL" \
-  --tududi-api-token "$TUDUDI_API_TOKEN"
-
-# Filter to a specific project by name
-epd refresh-dashboard \
-  --device <host>:50051 \
-  --header-text "Work Tasks" \
-  --tududi-url "$TUDUDI_URL" \
-  --tududi-api-token "$TUDUDI_API_TOKEN" \
-  --tududi-project "Work"
-
-# --body-text takes precedence over Tududi when both are set
-epd refresh-dashboard \
-  --header-text "Override" \
-  --body-text "Custom content" \
-  --tududi-url "$TUDUDI_URL" \
-  --tududi-api-token "$TUDUDI_API_TOKEN" \
-  --preview
-# ↑ Shows "Custom content", not Tududi tasks
-```
-
----
-
-## Build & Development
-
-```bash
-# Build the binary
-make build          # go build -o epd .
-
-# Regenerate protobuf/gRPC stubs (requires protoc)
-make proto
-
-# Release (CI only — triggered on git tag v*)
-# Uses goreleaser: produces linux/amd64 tar.gz, linux/armv6 tar.gz, and .deb
-```
-
-### Dev Environment (devbox)
-
-```bash
-devbox shell        # Activates the pinned Go toolchain
-```
-
-`devbox.json` pins all tooling versions. Use devbox rather than system Go to ensure reproducibility.
-
-### v2 server (`lib/daemon`)
-
-`epd serve` also runs the v2 HTTP server: REST under `/api/v1` and MCP (Streamable HTTP, mark3labs/mcp-go) at `/mcp`, on `--http-port`.
+`epd serve` runs the HTTP server: REST under `/api/v1` and MCP (Streamable HTTP, mark3labs/mcp-go) at `/mcp`, on `--http-port`.
 
 - `lib/daemon/core.go` holds every operation once. `rest.go` and `mcp.go` are thin adapters over it. To add an operation: add a `core` method with a plain input struct, an `mcpTool` entry in `mcp.go` (routing-first description, read-only/destructive annotations), and a REST route in `rest.go`.
 - Error contract: `argError` is a caller mistake (REST 400, MCP protocol error). `overflowError` is REST 422 / MCP tool error, and both carry the preview PNG. Other errors are REST 500 / MCP tool error.
@@ -285,62 +68,33 @@ devbox shell        # Activates the pinned Go toolchain
 - Settings (`settings.go`, `settings.json`): `get_settings` / `set_settings` (`GET|PATCH /api/v1/settings`): `timezone`, `render_interval` (>= 1m), `min_interval`, `refresh` {`partial_max_area` (0,1], `full_every` >= 1, `full_max_age` >= 1m} (live in `c.writer.tuning`); durations are Go strings or seconds. `Options` (from `epd serve --timezone/--render-interval/--min-interval/--refresh-partial-max-area/--refresh-full-every/--refresh-full-max-age`, env `EPD_TIMEZONE`, `EPD_RENDER_INTERVAL`, `EPD_MIN_INTERVAL`, `EPD_REFRESH_PARTIAL_MAX_AREA`, `EPD_REFRESH_FULL_EVERY`, `EPD_REFRESH_FULL_MAX_AGE`) seed them; only fields changed through the API are persisted, and those win on restart. A timezone change re-evaluates the schedule and re-renders the active baseline. To add a setting: a field in `settingsRecord`/`settingsView`/`settingsInput`/`settingsChange`, parse it in `parseSettings`, make it live in `applySettingsLocked`.
 - Test only through the public API, using the harness in `lib/daemon/daemontest`. `h := daemontest.New(t)` gives an in-process server with a fake panel (`h.Panel`), a fake clock (`h.Clock`), a temp state dir (`h.StateDir`), and the `h.REST(...)` / `h.MCP(t)` helpers. Options: `WithToken`, `WithPanelSize`, `WithMinInterval`, `WithRenderInterval`, `WithLocation` (seed timezone), `WithStateDir` and `WithClock` (for restart tests; close the old server first with `h.Server.Close()`), and `WithHTTPClient` (point outbound fetches at an `httptest.NewTLSServer`), and `WithProviderEndpoints` (weather backends -> httptest servers).
 
-### v2 renderer (`lib/render`, `lib/md-png`, `lib/icons`)
+## Renderer (`lib/render`, `lib/md-png`, `lib/icons`, `lib/widgets`)
 
 - `render.New(opts...)` builds a `Renderer`; the daemon keeps one in `core.renderer` (built in `newRenderer` in `lib/daemon/core_image.go`). `Renderer.Markdown` renders GFM plus images and columns; `Renderer.Image` renders a full-screen PNG; `Renderer.Fetch` downloads https images (timeout, 8 MB limit, 15-minute cache).
 - Markdown images: `![alt](scheme:...){width=N}`. Built-in schemes: `icon:<name>` (`lib/icons`, `icons.Names()`), `https:`, `data:`. Add a scheme with `render.WithScheme("widget", fn)`, where `fn(render.ImageRequest) (image.Image, error)` gets the parsed URL (`URL.Opaque` is the name, `URL.Query()` the parameters), `Width` and `MaxWidth`. The image is drawn as returned and the page is thresholded, so return line art as is and pass photos through `render.Dither` (`render.FitWidth` sizes them).
-- Widgets (`lib/widgets`, registered as `widget:` in `newRenderer`): `![](widget:<name>?size=WxH&param=...)`. `calendar` (month grid, today in reverse video; `start=sunday|monday`, default 260x220), `clock` (time + date; `format=12h|24h`, default 260x120), `weather` (card from a weather provider instance; `provider=NAME`, default `weather`, default 300x150; stale data gets a black "Stale - updated ..." footer, no data a "Weather unavailable" card with the error). Calendar and clock use `widgets.Options.Now`, which the daemon wires to `core.now` (settings timezone). Without `size`, `{width=N}` sets the width at the default aspect; a widget wider than its column is scaled to fit. Unknown widgets, bad sizes/params and unknown providers are `*render.ImageError` (400 on push/preview, keep-last-good on baseline re-render). Widgets use the embedded Go fonts, so their goldens (`lib/widgets/testdata/golden`, `go test ./lib/widgets -update`) are machine-independent.
+- Widgets (`lib/widgets`, registered as `widget:` in `newRenderer`): `![](widget:<name>?size=WxH&param=...)`. `calendar` (month grid, today in reverse video; `start=sunday|monday`, default 260x220), `clock` (time + date; `format=12h|24h`, default 260x120), `date` (weekday, large day, month year; the v1 date block; default 240x220), `text` (`text=` URL-encoded, drawn as large as fits and word-wrapped; `bold=false`; default 760x300), `weather` (card from a weather provider instance; `provider=NAME`, default `weather`, default 300x150; stale data gets a black "Stale - updated ..." footer, no data a "Weather unavailable" card with the error). Every widget takes `invert=true` (white ink on a solid black block, applied in `Scheme` after drawing; new widgets get it free by drawing black on transparent). Calendar, clock and date use `widgets.Options.Now`, which the daemon wires to `core.now` (settings timezone). Without `size`, `{width=N}` sets the width at the default aspect; a widget wider than its column is scaled to fit. Unknown widgets, bad sizes/params and unknown providers are `*render.ImageError` (400 on push/preview, keep-last-good on baseline re-render). Widgets use the embedded Go fonts, so their goldens (`lib/widgets/testdata/golden`, `go test ./lib/widgets -update`) are machine-independent.
 - Columns: `:::columns 2fr 1fr`, then `:::col` before each column, and a bare `:::` to close. A `:::` line inside a fenced code block in a column ends the column.
 - Rendering tests go through `render.Renderer` and compare frames with goldens in `lib/render/testdata/golden`. Regenerate only on purpose with `go test ./lib/render -run Golden -update`, and look at the PNGs before committing. Text in goldens uses whatever system fonts the test machine has (none in the dev container, so the gg fallback face), so text-bearing goldens can differ on a machine with DejaVu installed.
 
----
+## Example baselines (`examples/baselines`)
 
-## Adding a New Command
+- One directory per example: `providers/<instance>.json` (a `set_provider` body: `type`, `config`, optional `secrets`; the file name is the instance name), `template.md`, `README.md` (install via curl, CLI and MCP, and the golden image).
+- `examples_test.go` installs each example exactly as its README says (PUT providers, save, activate) on the daemontest harness, with httptest upstreams for Tududi and Open-Meteo serving `testdata/*.json`, at `daemontest.Epoch` in America/Chicago, and compares the activated screen with `testdata/golden/<name>.png`. Placeholders `https://tududi.example.com` and `YOUR_TUDUDI_API_TOKEN` are swapped for the fixture server. A save rejected for overflow dumps its preview as `testdata/golden/<Test>.actual.png`. Body text uses system fonts, so these goldens share the machine caveat of `lib/render` goldens.
+- Keep examples free of personal hostnames, URLs and tokens: use `example.com` hosts and `YOUR_...` placeholders.
+- Template variables users are meant to edit sit at the top as `{{- $name := value -}}` with a comment (e.g. `$project` in tasks-weather-calendar).
 
-1. Create `cmd/<name>.go` in the `cmd` package.
-2. Register it in `init()` via `rootCmd.AddCommand(myCmd)`.
-3. Use `newDisplayService(device, initialize)` to get a `display.Service`.
-4. Use `resolveTextOrFile(s)` if your command accepts text-or-file inputs.
-5. Respect the global `--sleep` flag: call `svc.Sleep()` when `sleep == true`.
-6. Keep displayed content within **800 × 480 px**. Test with `--preview`.
+## Content guidelines
 
----
+- 800x480, no chrome: the template owns every pixel. Check `render_preview` for `overflow_px: 0`.
+- Bound every list (`$maxTasks`, `lt $i 8`); provider data grows.
+- Body text has one size (14pt); headings are only slightly larger. Big text and dense visuals come from widgets (`text`, `date`, `clock`, `calendar`, `weather`); `invert=true` gives white-on-black blocks.
+- Use ASCII or icons for symbols: the panel font lacks emoji. In table cells a lone `-` renders empty; use another marker.
 
-## Adding a New Display Driver
+## Supported displays
 
-1. Implement the hardware driver in `lib/epd<model>/`.
-2. Register it in `lib/display/local.go` (the device-type switch).
-3. Add the model to the **Supported Displays** table in `README.md` and `SKILL.md`.
-4. Update `TODO.md` device compatibility table.
+Only `epd7in5v2` (tested on a Raspberry Pi Zero). A new model implements `lib/panel.Panel` in `lib/epd<model>/` and is selected in `cmd/serve.go`; nothing above the panel assumes 800x480 (`get_status` reports the size).
 
 ---
-
-## Content Guidelines
-
-- **Screen size**: 800 × 480 px — very limited real estate.
-- **Body text**: Prefer compact Markdown. GitHub Flavored Markdown is fully supported (tables, task lists, bold, italic, strikethrough, inline code).
-- **Header text**: Single short line — used as the dashboard title alongside the date.
-- **No images in body**: The body renderer converts Markdown to a rasterized PNG; embed icons via the weather widget, not arbitrary images.
-- **Weather widget**: Requires a valid `EPD_WEATHER_API_KEY`. Omit the flag to disable it.
-
----
-
-## Supported Displays
-
-| Model | Status | Notes |
-|-------|:------:|-------|
-| `epd7in5v2` | ✅ Tested | Primary dev device (Raspberry Pi Zero) |
-| `epd4in2` | Planned | Awaiting hardware |
-| `epd2in13` | Planned | Compact layout needed |
-
----
-
-## Release Process
-
-Releases are automated via **Drone CI** (`.drone.yml`) on `v*` tag pushes:
-- `goreleaser release --clean` builds all targets defined in `.goreleaser.yaml`.
-- Artifacts: `epd_Linux_x86_64.tar.gz`, `epd_Linux_armv6.tar.gz`, `epd_<version>_linux_armv6.deb`.
-- The `.deb` installs a systemd service (`/etc/systemd/system/epd.service`) and an environment file (`/etc/default/epd`).
 
 ---
 

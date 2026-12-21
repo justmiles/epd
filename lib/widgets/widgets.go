@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"net/url"
 	"slices"
 	"strconv"
@@ -52,6 +53,8 @@ type widget struct {
 var kinds = map[string]widget{
 	"calendar": {def: size{260, 220}, draw: drawCalendar},
 	"clock":    {def: size{260, 120}, draw: drawClock},
+	"date":     {def: size{240, 220}, draw: drawDate},
+	"text":     {def: size{760, 300}, draw: drawText},
 	"weather":  {def: size{300, 150}, draw: drawWeather},
 }
 
@@ -96,8 +99,42 @@ func Scheme(o Options) render.SchemeFunc {
 		if req.MaxWidth > 0 && s.W > req.MaxWidth {
 			s = size{req.MaxWidth, max(1, s.H*req.MaxWidth/s.W)}
 		}
-		return w.draw(o, q, s)
+		inv, err := invertParam(q.Get("invert"))
+		if err != nil {
+			return nil, err
+		}
+		img, err := w.draw(o, q, s)
+		if err != nil || !inv {
+			return img, err
+		}
+		return invert(img), nil
 	}
+}
+
+// invertParam parses the invert parameter every widget takes.
+func invertParam(raw string) (bool, error) {
+	switch strings.ToLower(raw) {
+	case "", "false", "0", "no":
+		return false, nil
+	case "true", "1", "yes":
+		return true, nil
+	}
+	return false, fmt.Errorf("invert %q: want true or false", raw)
+}
+
+// invert turns a widget (black ink on transparent) into white ink on a
+// solid black block of the same size.
+func invert(img image.Image) image.Image {
+	b := img.Bounds()
+	out := image.NewGray(b)
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			// Ink coverage is the alpha (ink is black); draw it as white.
+			_, _, _, a := img.At(x, y).RGBA()
+			out.SetGray(x, y, color.Gray{Y: uint8(a >> 8)})
+		}
+	}
+	return out
 }
 
 // requestedSize parses size=WxH, falling back to the {width=N} attribute

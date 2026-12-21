@@ -1,0 +1,9 @@
+{
+  "type": "http_json",
+  "config": {
+    "url": "https://tududi.example.com/api/v1/tasks",
+    "headers": {"Authorization": "Bearer ${secrets.token}"},
+    "cache_ttl": "5m"
+  },
+  "secrets": {"token": "YOUR_TUDUDI_API_TOKEN"}
+}

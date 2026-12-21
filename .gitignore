@@ -12,3 +12,4 @@ epd-armv6
 .scratch/
 lib/render/testdata/golden/*.actual.png
 lib/widgets/testdata/golden/*.actual.png
+examples/baselines/testdata/golden/*.actual.png
