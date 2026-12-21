@@ -1,0 +1,123 @@
+package render_test
+
+import (
+	"image"
+	"strings"
+	"testing"
+
+	"github.com/justmiles/epd/lib/panel"
+	"github.com/justmiles/epd/lib/render"
+)
+
+// inkIn returns the bounding box of black pixels inside r.
+func inkIn(f *panel.Frame, r image.Rectangle) image.Rectangle {
+	out := image.Rectangle{}
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			if f.Black(x, y) {
+				out = out.Union(image.Rect(x, y, x+1, y+1))
+			}
+		}
+	}
+	return out
+}
+
+func TestGoldenColumnsRenderSideBySideWithNestedMarkdown(t *testing.T) {
+	r := render.New()
+	md := `# Today
+
+:::columns 2fr 1fr
+:::col
+## Tasks
+- Ship ticket 04
+- Review columns
+
+![done](icon:check){width=32} two done
+:::col
+| Day | Hi |
+|-----|----|
+| Mon | 41 |
+| Tue | 38 |
+
+![sun](icon:clear-day){width=64}
+:::
+
+Footer line
+`
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The right column (x >= 2/3 of the width) has content level with the
+	// top of the left column, i.e. the columns sit side by side.
+	left := inkIn(res.Frame, image.Rect(0, 30, 500, 480))
+	right := inkIn(res.Frame, image.Rect(540, 30, 800, 480))
+	if right.Empty() || left.Empty() {
+		t.Fatalf("left ink %v, right ink %v: want content in both columns", left, right)
+	}
+	if d := right.Min.Y - left.Min.Y; d < -20 || d > 20 {
+		t.Fatalf("right column starts at y=%d, left at y=%d: want side by side", right.Min.Y, left.Min.Y)
+	}
+	assertGolden(t, "columns-2fr-1fr", res.Frame)
+}
+
+func TestColumnsUseFractionalWidths(t *testing.T) {
+	r := render.New()
+	md := ":::columns 3fr 1fr\n:::col\n![a](icon:cross){width=16}\n:::col\n![b](icon:check){width=16}\n:::\n"
+
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 800px, one 16px gutter: the 3fr column is 588px, so the second
+	// column starts at 604.
+	second := inkIn(res.Frame, image.Rect(400, 0, 800, 480))
+	if second.Min.X < 600 || second.Min.X > 610 {
+		t.Fatalf("second column ink starts at x=%d, want about 604", second.Min.X)
+	}
+}
+
+func TestColumnsDefaultToEqualWidths(t *testing.T) {
+	r := render.New()
+	md := ":::columns\n:::col\n![a](icon:cross){width=16}\n:::col\n![b](icon:check){width=16}\n:::\n"
+
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := inkIn(res.Frame, image.Rect(100, 0, 800, 480))
+	if second.Min.X < 405 || second.Min.X > 415 {
+		t.Fatalf("second column ink starts at x=%d, want about 408", second.Min.X)
+	}
+}
+
+func TestOverflowIsDetectedWhenAnyColumnIsTooTall(t *testing.T) {
+	r := render.New()
+	md := ":::columns 1fr 1fr\n:::col\nshort\n:::col\n" + strings.Repeat("- line\n", 60) + ":::\n"
+
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.OverflowPx <= 0 {
+		t.Fatalf("OverflowPx = %d, want > 0 for a column taller than the panel", res.OverflowPx)
+	}
+}
+
+func TestOverflowIsDetectedForTallImages(t *testing.T) {
+	r := render.New()
+	md := ":::columns\n:::col\n![tall](" + dataURI(gradientPNG(t, 20, 600)) + ")\n:::col\nside\n:::\n"
+
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if res.OverflowPx < 120 {
+		t.Fatalf("OverflowPx = %d, want >= 120 for a 600px image on a 480px panel", res.OverflowPx)
+	}
+}

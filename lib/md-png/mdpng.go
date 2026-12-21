@@ -86,7 +86,14 @@ func Convert(markdown []byte, w io.Writer, opts ...Option) error {
 		),
 		goldmark.WithParserOptions(
 			parser.WithAutoHeadingID(),
-			parser.WithASTTransformers(util.Prioritized(imageAttrs{}, 100)),
+			parser.WithBlockParsers(
+				util.Prioritized(columnsParser{}, 50),
+				util.Prioritized(columnParser{}, 51),
+			),
+			parser.WithASTTransformers(
+				util.Prioritized(imageAttrs{}, 100),
+				util.Prioritized(columnsFixup{}, 101),
+			),
 		),
 	)
 

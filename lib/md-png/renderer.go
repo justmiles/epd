@@ -32,6 +32,7 @@ type renderer struct {
 
 	// Layout state.
 	y          float64 // current Y position
+	left, top  float64 // origin of the current layout box (moves inside columns)
 	lineHeight float64
 
 	images map[imageKey]image.Image // resolved images, shared by all passes
@@ -68,7 +69,8 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 	}
 
 	// Draw pass.
-	r.y = float64(r.cfg.Padding)
+	r.left, r.top = float64(r.cfg.Padding), float64(r.cfg.Padding)
+	r.y = r.top
 	r.resetStyle()
 	dc := gg.NewContext(r.cfg.Width, totalHeight)
 
@@ -88,7 +90,8 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 
 // measure runs a measurement-only pass and returns the total height needed.
 func (r *renderer) measure(doc ast.Node, contentWidth float64) int {
-	r.y = float64(r.cfg.Padding)
+	r.left, r.top = float64(r.cfg.Padding), float64(r.cfg.Padding)
+	r.y = r.top
 	r.resetStyle()
 	dc := gg.NewContext(r.cfg.Width, 10000)
 	r.loadFont(dc, false, false)
@@ -312,7 +315,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		r.loadFont(dc, true, false)
 
 		// Add spacing before heading.
-		if r.y > float64(r.cfg.Padding) {
+		if r.y > r.top {
 			r.y += r.fontSize() * 0.5
 		}
 
@@ -324,7 +327,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		r.loadFont(dc, false, false)
 
 	case *ast.Paragraph:
-		if r.y > float64(r.cfg.Padding) {
+		if r.y > r.top {
 			r.y += r.fontSize() * 0.4
 		}
 		r.renderInlineChildren(n, dc, contentWidth, measureOnly)
@@ -336,10 +339,10 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 	case *ast.ThematicBreak:
 		r.y += r.fontSize() * 0.5
 		if !measureOnly {
-			xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20
+			xStart := r.left + float64(r.blockquote)*20
 			dc.SetColor(r.ruleColor())
 			dc.SetLineWidth(1)
-			dc.DrawLine(xStart, r.y, float64(r.cfg.Width-r.cfg.Padding), r.y)
+			dc.DrawLine(xStart, r.y, r.left+contentWidth, r.y)
 			dc.Stroke()
 		}
 		r.y += r.fontSize() * 0.5
@@ -358,7 +361,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		codeText := strings.Join(lines, "")
 		codeText = strings.TrimRight(codeText, "\n")
 
-		xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+		xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 
 		if !measureOnly {
 			// Draw code background.
@@ -392,7 +395,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 
 		if !measureOnly {
 			// Draw left border bar.
-			x := float64(r.cfg.Padding) + float64(r.blockquote-1)*20 + 4
+			x := r.left + float64(r.blockquote-1)*20 + 4
 			dc.SetColor(r.ruleColor())
 			dc.SetLineWidth(3)
 			dc.DrawLine(x, startY, x, r.y)
@@ -409,7 +412,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 			r.listIndex = append(r.listIndex, -1) // -1 means unordered
 		}
 
-		if r.y > float64(r.cfg.Padding) && r.listDepth == 1 {
+		if r.y > r.top && r.listDepth == 1 {
 			r.y += r.fontSize() * 0.3
 		}
 
@@ -425,7 +428,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 
 	case *ast.ListItem:
 		indent := float64(r.listDepth)*20 + float64(r.blockquote)*20
-		xStart := float64(r.cfg.Padding) + indent
+		xStart := r.left + indent
 
 		// Check if this list item has a task checkbox.
 		checkbox := r.findCheckbox(n)
@@ -478,7 +481,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 		text := r.collectText(n)
 		if !measureOnly {
 			dc.SetColor(r.mutedColor())
-			xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*10
+			xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*10
 			w, _ := dc.MeasureString(text)
 			textY := r.y + r.fontSize()
 			dc.DrawString(text, xStart, textY)
@@ -491,6 +494,9 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 
 	case *east.TaskCheckBox:
 		// Handled as part of list item rendering above.
+
+	case *Columns:
+		r.renderColumns(n, dc, contentWidth, measureOnly)
 
 	case *east.Table:
 		r.renderTable(n, dc, contentWidth, measureOnly)
@@ -506,7 +512,7 @@ func (r *renderer) processNode(node ast.Node, dc *gg.Context, contentWidth float
 // renderInlineChildren collects the text from inline children and draws it
 // with per-segment styling (bold, italic, code).
 func (r *renderer) renderInlineChildren(node ast.Node, dc *gg.Context, contentWidth float64, measureOnly bool) {
-	xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+	xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 	effectiveWidth := contentWidth - float64(r.listDepth)*20 - float64(r.blockquote)*20
 	r.renderInlineChildrenAt(node, dc, xStart, effectiveWidth, measureOnly)
 }
@@ -775,7 +781,7 @@ func (r *renderer) collectTextRecursive(node ast.Node, buf *strings.Builder) {
 
 // drawWrappedText draws text at the default X position with word wrapping.
 func (r *renderer) drawWrappedText(dc *gg.Context, text string, width float64, measureOnly bool) {
-	xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+	xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 	effectiveWidth := width - float64(r.listDepth)*20 - float64(r.blockquote)*20
 	r.drawWrappedTextAt(dc, text, xStart, effectiveWidth, measureOnly)
 }
@@ -843,7 +849,7 @@ type tableRow struct {
 func (r *renderer) renderTable(table *east.Table, dc *gg.Context, contentWidth float64, measureOnly bool) {
 	r.y += r.fontSize() * 0.4
 
-	xStart := float64(r.cfg.Padding) + float64(r.blockquote)*20 + float64(r.listDepth)*20
+	xStart := r.left + float64(r.blockquote)*20 + float64(r.listDepth)*20
 	effectiveWidth := contentWidth - float64(r.listDepth)*20 - float64(r.blockquote)*20
 
 	// Collect table data: header row + body rows.
