@@ -6,12 +6,12 @@ import (
 	"image/color"
 	"io"
 	"math"
-	"os"
 	"strings"
 
 	"github.com/fogleman/gg"
 	"github.com/yuin/goldmark/ast"
 	east "github.com/yuin/goldmark/extension/ast"
+	"golang.org/x/image/font"
 )
 
 // renderer walks a goldmark AST and draws onto a gg.Context.
@@ -28,7 +28,9 @@ type renderer struct {
 	listDepth     int
 	listIndex     []int // current item index per list depth (for ordered lists)
 	blockquote    int
-	inCodeBlock   bool
+
+	faces       map[faceKey]font.Face // cached embedded-font faces
+	inCodeBlock bool
 
 	// Layout state.
 	y          float64 // current Y position
@@ -195,110 +197,14 @@ func (r *renderer) fontSize() float64 {
 }
 
 // loadFont sets the current font on the context based on style state.
+// Fonts are always the embedded Go fonts, so output never depends on
+// which fonts the host has installed.
 func (r *renderer) loadFont(dc *gg.Context, bold, italic bool) {
-	size := r.fontSize()
 	if r.heading > 0 {
 		bold = true
 	}
-
-	// fogleman/gg needs a TTF font loaded. We'll use the built-in
-	// basic font as a fallback and try to load system fonts.
-	// For simplicity, use LoadFontFace with common system font paths.
-	fontPath := findFont(bold, italic, r.codeInline > 0 || r.inCodeBlock)
-	if fontPath != "" {
-		if err := dc.LoadFontFace(fontPath, size); err == nil {
-			return
-		}
-	}
-	// Last resort: try any common font
-	for _, f := range fallbackFonts() {
-		if err := dc.LoadFontFace(f, size); err == nil {
-			return
-		}
-	}
-}
-
-// findFont returns a system TTF font path matching the desired style.
-func findFont(bold, italic, mono bool) string {
-	if mono {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-			"/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
-			"/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf",
-			"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-			"/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-
-	if bold && italic {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationSans-BoldItalic.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-	if bold {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-			"/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-	if italic {
-		paths := []string{
-			"/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf",
-			"/usr/share/fonts/truetype/liberation/LiberationSans-Italic.ttf",
-		}
-		for _, p := range paths {
-			if fileExists(p) {
-				return p
-			}
-		}
-	}
-
-	// Regular
-	paths := []string{
-		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-		"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-	}
-	for _, p := range paths {
-		if fileExists(p) {
-			return p
-		}
-	}
-	return ""
-}
-
-func fallbackFonts() []string {
-	return []string{
-		"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-		"/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-		"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-		"/usr/share/fonts/truetype/freefont/FreeSans.ttf",
-		"/usr/share/fonts/TTF/DejaVuSans.ttf",
-		"/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
-	}
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
+	mono := r.codeInline > 0 || r.inCodeBlock
+	dc.SetFontFace(r.face(fontStyleFor(bold, italic, mono), r.fontSize()))
 }
 
 // walkNode recursively processes AST nodes.
