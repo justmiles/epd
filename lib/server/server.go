@@ -28,9 +28,14 @@ func NewEPDServer(device string) (*EPDServer, error) {
 	}
 	log.Printf("EPD hardware initialized (device: %s)", device)
 
-	return &EPDServer{
-		display: d,
-	}, nil
+	return NewEPDServerWithDisplay(d), nil
+}
+
+// NewEPDServerWithDisplay creates a gRPC server backed by an existing,
+// already initialized display (e.g. one sharing its panel with the v2 HTTP
+// server).
+func NewEPDServerWithDisplay(d *display.LocalDisplay) *EPDServer {
+	return &EPDServer{display: d}
 }
 
 // DisplayImage receives PNG data and displays it on the EPD.
