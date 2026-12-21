@@ -60,19 +60,36 @@ func expandSecrets(s string, env Env) (string, error) {
 	return out, nil
 }
 
-// secretValues lists every secret value, longest first (so a secret that
-// contains another is replaced whole).
-func (r *Registry) secretValuesLocked() []string {
-	var vals []string
+// redactorLocked replaces every secret value (from any instance) with
+// Redacted, including the forms it takes when JSON- or URL-escaped.
+// Longer values go first so a secret containing another is replaced whole.
+// Caller holds r.mu.
+func (r *Registry) redactorLocked() *strings.Replacer {
+	seen := map[string]bool{}
+	var forms []string
 	for _, m := range r.secrets {
 		for _, v := range m {
-			if v != "" {
-				vals = append(vals, v)
+			if v == "" {
+				continue
+			}
+			cands := []string{v, url.QueryEscape(v), url.PathEscape(v)}
+			if b, err := json.Marshal(v); err == nil {
+				cands = append(cands, string(b[1:len(b)-1]))
+			}
+			for _, f := range cands {
+				if f != "" && !seen[f] {
+					seen[f] = true
+					forms = append(forms, f)
+				}
 			}
 		}
 	}
-	sort.Slice(vals, func(i, j int) bool { return len(vals[i]) > len(vals[j]) })
-	return vals
+	sort.Slice(forms, func(i, j int) bool { return len(forms[i]) > len(forms[j]) })
+	pairs := make([]string, 0, 2*len(forms))
+	for _, f := range forms {
+		pairs = append(pairs, f, Redacted)
+	}
+	return strings.NewReplacer(pairs...)
 }
 
 func (r *Registry) redact(s string) string {
@@ -81,38 +98,30 @@ func (r *Registry) redact(s string) string {
 	return r.redactLocked(s)
 }
 
-func (r *Registry) redactLocked(s string) string {
-	for _, v := range r.secretValuesLocked() {
-		s = strings.ReplaceAll(s, v, Redacted)
-		// Also catch the value as it appears JSON- or URL-escaped.
-		variants := []string{url.QueryEscape(v), url.PathEscape(v)}
-		if b, err := json.Marshal(v); err == nil {
-			variants = append(variants, string(b[1:len(b)-1]))
-		}
-		for _, esc := range variants {
-			if esc != v {
-				s = strings.ReplaceAll(s, esc, Redacted)
-			}
-		}
-	}
-	return s
-}
+func (r *Registry) redactLocked(s string) string { return r.redactorLocked().Replace(s) }
 
 // redactValue redacts secret values anywhere inside JSON-like data.
 func (r *Registry) redactValue(v any) any {
+	r.mu.Lock()
+	rep := r.redactorLocked()
+	r.mu.Unlock()
+	return redactWith(rep, v)
+}
+
+func redactWith(rep *strings.Replacer, v any) any {
 	switch t := v.(type) {
 	case string:
-		return r.redact(t)
+		return rep.Replace(t)
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, x := range t {
-			out[r.redact(k)] = r.redactValue(x)
+			out[rep.Replace(k)] = redactWith(rep, x)
 		}
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, x := range t {
-			out[i] = r.redactValue(x)
+			out[i] = redactWith(rep, x)
 		}
 		return out
 	default:

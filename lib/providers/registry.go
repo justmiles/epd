@@ -375,7 +375,7 @@ type Snapshot struct {
 // Get returns one instance's data, fetching it first if the cache is
 // missing or older than the TTL. A failed fetch is reported in the
 // snapshot (Stale/Error), never as an error; the only error is an unknown
-// name. Secret values in the data are redacted.
+// name. Secret values in the data are redacted (when it is cached).
 func (r *Registry) Get(now time.Time, name string) (Snapshot, error) {
 	r.mu.Lock()
 	inst, ok := r.instances[name]
@@ -383,9 +383,7 @@ func (r *Registry) Get(now time.Time, name string) (Snapshot, error) {
 	if !ok {
 		return Snapshot{}, &NotFoundError{name}
 	}
-	s := r.refresh(inst, now)
-	s.Data = r.redactValue(s.Data)
-	return s, nil
+	return r.refresh(inst, now), nil
 }
 
 // TemplateData returns every instance's data keyed by instance name, plus
@@ -469,7 +467,9 @@ func (r *Registry) fetchLocked(inst *instance, now time.Time) {
 		r.opts.Logf("provider %q: fetch failed: %s", inst.name, inst.err)
 		return
 	}
-	inst.data, inst.hasData, inst.fetchedAt = v, true, now
+	// Cache redacted: templates, the panel and every read path only ever
+	// see "[redacted]" where an upstream echoed a secret.
+	inst.data, inst.hasData, inst.fetchedAt = r.redactValue(v), true, now
 	inst.err, inst.errAt = "", time.Time{}
 }
 

@@ -68,3 +68,25 @@ func TestHTTPJSONProviderFeedsABaselineAndHonoursItsCacheTTL(t *testing.T) {
 		t.Fatal("baseline does not show the refetched data")
 	}
 }
+
+func TestHTTPJSONHeaderValuesCanReferenceSecrets(t *testing.T) {
+	var gotAuth atomic.Value
+	up := newUpstream(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		gotAuth.Store(r.Header.Get("Authorization"))
+		fmt.Fprint(w, `{"ok": true}`)
+	})
+	h := daemontest.New(t)
+	mustSetProvider(t, h, "tasks", map[string]any{
+		"type":    "http_json",
+		"config":  map[string]any{"url": up.URL, "headers": map[string]any{"Authorization": "Bearer ${secrets.token}"}},
+		"secrets": map[string]any{"token": "tok-12345"},
+	})
+
+	if resp := h.REST(t, http.MethodGet, "/api/v1/providers/tasks/data", nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("get data: status %d, body %s", resp.StatusCode, resp.Body)
+	}
+
+	if got, _ := gotAuth.Load().(string); got != "Bearer tok-12345" {
+		t.Fatalf("upstream Authorization = %q, want the secret's value", got)
+	}
+}
