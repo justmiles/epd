@@ -52,3 +52,17 @@ func TestFromImagePadsOutsideSourceAsBlack(t *testing.T) {
 		t.Fatalf("bits = % X, want % X", f.Bits, want)
 	}
 }
+
+func TestFrameImageRoundTripsThroughFromImage(t *testing.T) {
+	f := panel.NewFrame(16, 2)
+	f.Bits = []byte{0xF0, 0x01, 0x80, 0x00}
+
+	img := f.Image()
+
+	if img.Bounds().Dx() != 16 || img.Bounds().Dy() != 2 {
+		t.Fatalf("image is %v, want 16x2", img.Bounds())
+	}
+	if got := panel.FromImage(img, 16, 2); !bytes.Equal(got.Bits, f.Bits) {
+		t.Fatalf("round trip bits = % X, want % X", got.Bits, f.Bits)
+	}
+}

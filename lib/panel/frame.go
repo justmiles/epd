@@ -33,6 +33,19 @@ func (f *Frame) setBlack(x, y int) {
 
 var bw = color.Palette{color.White, color.Black}
 
+// Image returns the frame as a two-colour paletted image (index 1 is black).
+func (f *Frame) Image() *image.Paletted {
+	img := image.NewPaletted(image.Rect(0, 0, f.Width, f.Height), bw)
+	for y := 0; y < f.Height; y++ {
+		for x := 0; x < f.Width; x++ {
+			if f.Black(x, y) {
+				img.SetColorIndex(x, y, 1)
+			}
+		}
+	}
+	return img
+}
+
 // FromImage converts img to a width x height Frame by thresholding each pixel
 // to the nearer of black or white. Pixels outside img's bounds are black.
 func FromImage(img image.Image, width, height int) *Frame {
