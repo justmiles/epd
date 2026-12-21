@@ -35,6 +35,8 @@ type Options struct {
 	StateDir string
 	// Token, when non-empty, is required as a bearer token on every request.
 	Token string
+	// HTTPClient fetches remote images; defaults to http.DefaultClient.
+	HTTPClient *http.Client
 	// MinInterval is the minimum time between panel writes; writes sooner
 	// than that are coalesced to the newest. Defaults to DefaultMinInterval.
 	MinInterval time.Duration
@@ -71,6 +73,7 @@ func New(opts Options) (*Server, error) {
 		return nil, fmt.Errorf("daemon: state dir: %w", err)
 	}
 	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval)
+	c.renderer = newRenderer(opts)
 	if err := c.restore(); err != nil {
 		// Start anyway: a server that cannot restore is still useful.
 		logf("%v", err)

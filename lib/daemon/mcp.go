@@ -75,6 +75,48 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			},
 		},
 		{
+			tool: mcp.NewTool("show_image",
+				mcp.WithDescription(fmt.Sprintf(
+					"Use this to show the user an image you already have, such as a chart or diagram you rendered, "+
+						"on their desk e-paper display. Prefer show_markdown for text. "+
+						"Takes a PNG as base64 or an https URL (give exactly one) and replaces whatever is showing. "+
+						"The %dx%d screen is black and white: the image is scaled down to fit (never up), centred on white, "+
+						"and dithered so greys and photos stay legible; set dither=false for line art or screenshots. "+
+						"Returns the rendered image.", w, h)),
+				mcp.WithString("png", mcp.Description("PNG image data, base64-encoded. Use this or url.")),
+				mcp.WithString("url", mcp.Description("https URL of a PNG (or JPEG/GIF) to fetch. Use this or png.")),
+				mcp.WithBoolean("dither", mcp.Description("Dither to 1-bit (default true). False thresholds instead, crisper for line art.")),
+				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
+				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
+				ttlParam(),
+				mcp.WithReadOnlyHintAnnotation(false),
+				mcp.WithDestructiveHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
+			),
+			handler: func(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				in := showImageInput{
+					URL:    req.GetString("url", ""),
+					Title:  req.GetString("title", ""),
+					Source: req.GetString("source", ""),
+					TTL:    req.GetArguments()["ttl"],
+				}
+				dither := req.GetBool("dither", true)
+				in.Dither = &dither
+				if b64 := req.GetString("png", ""); b64 != "" {
+					data, err := base64.StdEncoding.DecodeString(b64)
+					if err != nil {
+						return mcpError(&argError{"png is not valid base64: " + err.Error()})
+					}
+					in.PNG = data
+				}
+				res, err := c.showImage(ctx, in)
+				if err != nil {
+					return mcpError(err)
+				}
+				return mcpWithImage(res.Status, res.PNG)
+			},
+		},
+		{
 			tool: mcp.NewTool("clear",
 				mcp.WithDescription(
 					"Use this only when the user asks to blank the display. Replaces whatever is showing with a white screen "+

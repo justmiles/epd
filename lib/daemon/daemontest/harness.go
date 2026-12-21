@@ -50,6 +50,7 @@ type config struct {
 	token         string
 	stateDir      string
 	clock         *clock.Fake
+	httpClient    *http.Client
 	minInterval   time.Duration
 }
 
@@ -67,6 +68,10 @@ func WithStateDir(dir string) Option { return func(c *config) { c.stateDir = dir
 
 // WithClock shares a fake clock, e.g. across a simulated restart.
 func WithClock(c *clock.Fake) Option { return func(cfg *config) { cfg.clock = c } }
+
+// WithHTTPClient sets the client the server uses for outbound fetches
+// (e.g. an httptest TLS server's Client() standing in for remote images).
+func WithHTTPClient(c *http.Client) Option { return func(cfg *config) { cfg.httpClient = c } }
 
 // WithMinInterval sets the minimum time between panel writes (default
 // daemon.DefaultMinInterval).
@@ -92,6 +97,7 @@ func New(t testing.TB, opts ...Option) *Harness {
 		Clock:       cfg.clock,
 		StateDir:    cfg.stateDir,
 		Token:       cfg.token,
+		HTTPClient:  cfg.httpClient,
 		MinInterval: cfg.minInterval,
 		SkipFsync:   true,
 	})

@@ -14,6 +14,7 @@ const historySize = 20
 // Content kinds recorded in history.
 const (
 	contentMarkdown = "markdown"
+	contentImage    = "image"
 )
 
 // historyEntry is one rendered screen. Frame is the stored frame id; reshow

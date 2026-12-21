@@ -12,7 +12,7 @@ require (
 	github.com/srwiley/oksvg v0.0.0-20200311192757-870daf9aa564
 	github.com/srwiley/rasterx v0.0.0-20200120212402-85cb7272f5e9
 	github.com/stianeikeland/go-rpio/v4 v4.4.0
-	github.com/yuin/goldmark v1.1.32
+	github.com/yuin/goldmark v1.8.7
 	golang.org/x/image v0.0.0-20200927104501-e162460cd6b5
 	google.golang.org/grpc v1.72.0
 	google.golang.org/protobuf v1.36.6
