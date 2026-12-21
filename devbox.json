@@ -15,8 +15,8 @@
             ],
             "deploy": [
                 "set -e",
-                "PI_HOST=$(echo \"${EPD_DEVICE}\" | cut -d: -f1)",
-                "if [ -z \"${PI_HOST}\" ]; then echo 'EPD_DEVICE not set (expected host:port)'; exit 1; fi",
+                "PI_HOST=$(echo \"${EPD_SERVER}\" | sed -E 's#^[a-z]+://##; s#[:/].*$##')",
+                "if [ -z \"${PI_HOST}\" ]; then echo 'EPD_SERVER not set (expected http://host:port)'; exit 1; fi",
                 "echo \"Building for ARMv6...\"",
                 "CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o epd-armv6 .",
                 "echo \"Copying to ${PI_HOST}...\"",
