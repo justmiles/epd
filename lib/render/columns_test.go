@@ -108,6 +108,22 @@ func TestOverflowIsDetectedWhenAnyColumnIsTooTall(t *testing.T) {
 	}
 }
 
+func TestTableHeaderTextIsRendered(t *testing.T) {
+	r := render.New()
+
+	res, err := r.Markdown("| Day | Hi |\n|-----|----|\n| Mon | 41 |\n", 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Rows are 28px (2 x 14pt). With the header drawn, "Mon" sits in the
+	// second row and "Day" in the first.
+	ink := inkBounds(res.Frame)
+	if ink.Min.Y > 28 || ink.Max.Y < 34 {
+		t.Fatalf("table ink spans y %d-%d, want a header row and a body row", ink.Min.Y, ink.Max.Y)
+	}
+}
+
 func TestOverflowIsDetectedForTallImages(t *testing.T) {
 	r := render.New()
 	md := ":::columns\n:::col\n![tall](" + dataURI(gradientPNG(t, 20, 600)) + ")\n:::col\nside\n:::\n"

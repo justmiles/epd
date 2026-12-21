@@ -859,13 +859,9 @@ func (r *renderer) renderTable(table *east.Table, dc *gg.Context, contentWidth f
 	for child := table.FirstChild(); child != nil; child = child.NextSibling() {
 		switch section := child.(type) {
 		case *east.TableHeader:
-			// The header contains a single TableRow with the header cells.
-			for row := section.FirstChild(); row != nil; row = row.NextSibling() {
-				if tr, ok := row.(*east.TableRow); ok {
-					cells, text := r.collectRowCellNodes(tr)
-					rows = append(rows, tableRow{cells: cells, text: text, isHeader: true})
-				}
-			}
+			// goldmark puts the header cells directly under TableHeader.
+			cells, text := r.collectRowCellNodes(section)
+			rows = append(rows, tableRow{cells: cells, text: text, isHeader: true})
 			// Collect alignments from the table.
 			alignments = table.Alignments
 		case *east.TableRow:
@@ -1069,7 +1065,7 @@ func (r *renderer) renderTableCell(dc *gg.Context, cell *east.TableCell, cellX, 
 }
 
 // collectRowCellNodes collects cell AST nodes and their plain text from a table row.
-func (r *renderer) collectRowCellNodes(row *east.TableRow) ([]*east.TableCell, []string) {
+func (r *renderer) collectRowCellNodes(row ast.Node)([]*east.TableCell, []string) {
 	var cells []*east.TableCell
 	var texts []string
 	for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
