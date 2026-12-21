@@ -73,8 +73,8 @@ type panelWriter struct {
 	panel       panel.Panel
 	clock       clock.Clock
 	minInterval time.Duration
-	// tuning is read at each flush. Settings (ticket 07) update it under
-	// core.mu; it must already have defaults applied.
+	// tuning is read at each flush. set_settings updates it under core.mu
+	// (applySettingsLocked); it must already have defaults applied.
 	tuning RefreshTuning
 	lock   func() (unlock func())
 

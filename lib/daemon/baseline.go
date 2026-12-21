@@ -299,6 +299,7 @@ func (c *core) activateBaseline(in baselineNameInput) (*shown, error) {
 		return nil, err
 	}
 	c.armExpiryLocked() // cancels a replaced push's TTL
+	c.holdLocked()      // overrides the schedule until its next boundary
 	return &shown{Status: c.statusLocked(), PNG: pngData}, nil
 }
 
@@ -333,6 +334,10 @@ func (c *core) deleteBaseline(in baselineNameInput) (baselineList, error) {
 	if _, ok := c.baselines.Baselines[in.Name]; !ok {
 		c.mu.Unlock()
 		return baselineList{}, c.noBaseline(in.Name)
+	}
+	if c.scheduleUsesLocked(in.Name) {
+		c.mu.Unlock()
+		return baselineList{}, &argError{fmt.Sprintf("baseline %q is in the schedule; change the schedule (set_schedule) first", in.Name)}
 	}
 	prev, prevFrame := c.baselines, c.goodFrame
 	prev.Baselines = cloneDefs(c.baselines.Baselines)
@@ -377,6 +382,12 @@ func (c *core) onTick() {
 		return
 	}
 	c.armTickLocked()
+	if c.scheduledSwitchLocked() != "" {
+		// A scheduled switch failed earlier; retry it instead.
+		c.mu.Unlock()
+		c.applySchedule()
+		return
+	}
 	name, gen := c.baselines.Active, c.baselineGen
 	src := c.baselines.Baselines[name].Template
 	c.mu.Unlock()
