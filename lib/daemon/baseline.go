@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"regexp"
 	"sort"
@@ -126,6 +127,11 @@ func (c *core) recordRenderLocked(f *panel.Frame, renderErr error) (changed bool
 	b := &c.baselines
 	if renderErr != nil {
 		msg := renderErr.Error()
+		var ovf *overflowError
+		if errors.As(renderErr, &ovf) {
+			msg = fmt.Sprintf("content is %dpx too tall for the %dx%d panel; bound list lengths in the template",
+				ovf.OverflowPx, ovf.Width, ovf.Height)
+		}
 		changed = b.Error != msg
 		b.Error, b.ErrorAt = msg, &now
 		logf("baseline %q: render failed, keeping the last good frame: %v", b.Active, renderErr)

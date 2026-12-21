@@ -364,3 +364,184 @@ func TestShowMarkdownRejectsTemplateErrors(t *testing.T) {
 		t.Fatalf("panel writes = %d, want 0", n)
 	}
 }
+
+// fragile renders "# Dashboard" except at 15:19 (template error) and 15:34
+// (overflow). With the default 15m interval, ticks after activation at
+// 15:04 land on 15:19, 15:34 and 15:49.
+const fragile = `{{ $t := now.Format "15:04" }}` +
+	`{{ if eq $t "15:19" }}{{ fail "upstream exploded" }}{{ end }}` +
+	`{{ if eq $t "15:34" }}{{ range until 200 }}- row
+{{ end }}{{ end }}# Dashboard`
+
+// markerCorner is the error marker's square: 22px, 4px in from the top-right.
+func inMarker(f *panel.Frame, x, y int) bool {
+	return x >= f.Width-26 && x < f.Width-4 && y >= 4 && y < 26
+}
+
+// showsMarkerOver reports whether f is good with the "!" marker in the
+// top-right corner and is otherwise unchanged.
+func showsMarkerOver(f, good *panel.Frame) bool {
+	if !f.Black(f.Width-25, 5) || !f.Black(f.Width-5, 25) {
+		return false // corners of the black square
+	}
+	if f.Black(f.Width-26+11, 4+8) {
+		return false // the white bar of the "!"
+	}
+	for y := 0; y < f.Height; y++ {
+		for x := 0; x < f.Width; x++ {
+			if !inMarker(f, x, y) && f.Black(x, y) != good.Black(x, y) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func TestFailingReRenderKeepsTheLastGoodFrameWithAMarkerUntilARenderSucceeds(t *testing.T) {
+	h := daemontest.New(t)
+	good := literalFrame(t, "# Dashboard")
+	mustSaveBaseline(t, h, "dash", fragile)
+	mustActivate(t, h, "dash")
+
+	h.Clock.Advance(15 * time.Minute) // 15:19: template error
+	if !showsMarkerOver(h.Panel.Last(), good) {
+		t.Fatal("after a template error the panel should keep the last good frame with the marker")
+	}
+	st := getStatus(t, h)
+	if st.Baseline == nil || !strings.Contains(st.Baseline.Error, "upstream exploded") || st.Baseline.ErrorAt == nil ||
+		!st.Baseline.ErrorAt.Equal(daemontest.Epoch.Add(15*time.Minute)) {
+		t.Fatalf("status baseline = %+v, want the template error", st.Baseline)
+	}
+
+	h.Clock.Advance(15 * time.Minute) // 15:34: overflow
+	if !showsMarkerOver(h.Panel.Last(), good) {
+		t.Fatal("after overflow the panel should keep the last good frame with the marker")
+	}
+	if st := getStatus(t, h); st.Baseline == nil || !strings.Contains(st.Baseline.Error, "too tall") {
+		t.Fatalf("status baseline = %+v, want the overflow error", st.Baseline)
+	}
+
+	h.Clock.Advance(15 * time.Minute) // 15:49: good again
+	if !sameFrame(h.Panel.Last(), good) {
+		t.Fatal("a successful render should remove the marker")
+	}
+	if st := getStatus(t, h); st.Baseline == nil || st.Baseline.Error != "" || st.Baseline.ErrorAt != nil {
+		t.Fatalf("status baseline = %+v, want the error cleared", st.Baseline)
+	}
+}
+
+func TestRepeatedFailuresDoNotRewriteThePanel(t *testing.T) {
+	h := daemontest.New(t)
+	mustSaveBaseline(t, h, "dash", `{{ if ne (now.Format "15:04") "15:04" }}{{ fail "down" }}{{ end }}# Dashboard`)
+	mustActivate(t, h, "dash")
+	h.Clock.Advance(15 * time.Minute) // first failure adds the marker
+	before := len(h.Panel.Writes())
+
+	h.Clock.Advance(3 * 15 * time.Minute)
+
+	if got := len(h.Panel.Writes()); got != before {
+		t.Fatalf("unchanged failure state wrote the panel %d more times", got-before)
+	}
+}
+
+func TestFailureWhileAPushIsShowingAppearsOnceThePushExpires(t *testing.T) {
+	h := daemontest.New(t)
+	good := literalFrame(t, "# Dashboard")
+	mustSaveBaseline(t, h, "dash", fragile)
+	mustActivate(t, h, "dash")
+	h.Clock.Advance(time.Minute)
+	push(t, h, map[string]any{"template": "# Meeting", "ttl": "20m"}) // until 15:25
+
+	h.Clock.Advance(20 * time.Minute) // 15:19 tick fails while the push shows
+
+	if !showsMarkerOver(h.Panel.Last(), good) {
+		t.Fatal("after the push expires the baseline should show with the marker")
+	}
+}
+
+func TestDeleteBaselineRemovesIt(t *testing.T) {
+	h := daemontest.New(t)
+	mustSaveBaseline(t, h, "a", "# A")
+	mustSaveBaseline(t, h, "b", "# B")
+
+	resp := h.REST(t, http.MethodDelete, "/api/v1/baselines/a", nil)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d: %s", resp.StatusCode, resp.Body)
+	}
+	list := listBaselines(t, h)
+	if len(list.Baselines) != 1 || list.Baselines[0].Name != "b" {
+		t.Fatalf("list = %+v", list)
+	}
+	if resp := h.REST(t, http.MethodDelete, "/api/v1/baselines/a", nil); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("second delete: status %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestDeletingTheActiveBaselineBlanksTheBaselineSlot(t *testing.T) {
+	h := daemontest.New(t)
+	mustSaveBaseline(t, h, "focus", "# Focus")
+	mustActivate(t, h, "focus")
+
+	h.REST(t, http.MethodDelete, "/api/v1/baselines/focus", nil)
+	h.Clock.Advance(30 * time.Second) // the minimum interval between panel writes
+
+	if !isBlank(h.Panel.Last()) {
+		t.Fatal("deleting the showing baseline should blank the panel")
+	}
+	if st := getStatus(t, h); st.Kind != "none" || st.Baseline != nil {
+		t.Fatalf("status = %+v, want none with no baseline", st)
+	}
+	if list := listBaselines(t, h); list.Active != "" {
+		t.Fatalf("active = %q, want none", list.Active)
+	}
+	before := len(h.Panel.Writes())
+	h.Clock.Advance(time.Hour)
+	if got := len(h.Panel.Writes()); got != before {
+		t.Fatal("a deleted baseline kept re-rendering")
+	}
+}
+
+func TestDeletingTheActiveBaselineUnderAPushLeavesThePush(t *testing.T) {
+	h := daemontest.New(t)
+	mustSaveBaseline(t, h, "focus", "# Focus")
+	mustActivate(t, h, "focus")
+	h.Clock.Advance(time.Minute)
+	pushed := push(t, h, map[string]any{"template": "# Pinned"})
+
+	h.REST(t, http.MethodDelete, "/api/v1/baselines/focus", nil)
+
+	if !sameFrame(h.Panel.Last(), pushed) || getStatus(t, h).Kind != "push" {
+		t.Fatal("deleting the baseline must not replace the push")
+	}
+}
+
+func TestSavingTheActiveBaselineUpdatesTheScreen(t *testing.T) {
+	h := daemontest.New(t, daemontest.WithMinInterval(time.Second))
+	mustSaveBaseline(t, h, "focus", "# Old")
+	mustActivate(t, h, "focus")
+	h.Clock.Advance(time.Second)
+
+	mustSaveBaseline(t, h, "focus", "# New")
+
+	if !sameFrame(h.Panel.Last(), literalFrame(t, "# New")) {
+		t.Fatal("saving the active baseline should show the new version")
+	}
+}
+
+func TestBaselineErrorSurvivesRestart(t *testing.T) {
+	h := daemontest.New(t)
+	good := literalFrame(t, "# Dashboard")
+	mustSaveBaseline(t, h, "dash", fragile)
+	mustActivate(t, h, "dash")
+	h.Clock.Advance(15 * time.Minute) // fails
+
+	h2 := restart(t, h)
+
+	if !showsMarkerOver(h2.Panel.Last(), good) {
+		t.Fatal("restart should redisplay the last good frame with the marker")
+	}
+	if st := getStatus(t, h2); st.Baseline == nil || st.Baseline.Error == "" {
+		t.Fatalf("status after restart = %+v", st.Baseline)
+	}
+}
