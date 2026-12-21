@@ -43,8 +43,13 @@ CGO_ENABLED=0 go build ./... && go vet ./... && go test ./...   # or: make test
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -o /dev/null .   # Pi Zero target
 ```
 
-Releases: Drone runs goreleaser on `v*` tags (linux/amd64 and linux/armv6
-tarballs, armv6 `.deb`). The `.deb` installs the systemd unit
+Releases: add an entry to `CHANGELOG.md`, tag `vX.Y.Z` on `master`, push the
+tag, then publish with goreleaser from a clean tree:
+`CGO_ENABLED=0 goreleaser release --clean` with only `GITHUB_TOKEN` set (unset
+`GITEA_TOKEN`/`GITLAB_TOKEN`; goreleaser refuses multiple tokens). `.drone.yml`
+would do the same on `v*` tags, but the repo is not activated in Drone, so CI
+does not publish releases today. Artifacts: Linux x86_64, i386, arm64 and
+armv6 tarballs, an armv6 `.deb` and checksums. The `.deb` installs the systemd unit
 (`packaging/epd.service`, runs `epd serve`), `/etc/default/epd` (from
 `packaging/epd.env`, mode 0600: `EPD_DEVICE`, `EPD_HTTP_PORT`,
 `EPD_API_TOKEN`, `EPD_STATE_DIR`, `EPD_TIMEZONE`, plus commented tuning vars)

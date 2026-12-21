@@ -22,8 +22,9 @@ provider): [SKILL.md](SKILL.md). Give that file to your agent.
 ## Install
 
 Download from [Releases](https://github.com/justmiles/epd/releases):
-`epd_<version>_linux_armv6.deb` for the Pi (systemd service), or the
-`linux/amd64` / `linux/armv6` tarballs for the CLI.
+`epd_<version>_linux_armv6.deb` for the Pi (systemd service), or the Linux
+x86_64, i386, arm64 and armv6 tarballs for the CLI. See
+[CHANGELOG.md](CHANGELOG.md) for what changed in each release.
 
 ```bash
 sudo dpkg -i epd_*_linux_armv6.deb
@@ -88,7 +89,11 @@ config, a template, install steps (curl, CLI, MCP) and a golden render:
 v2 removes gRPC, `--device host:port`, `refresh-dashboard` and its
 `EPD_*`/`TUDUDI_*` dashboard variables. To get the v1 dashboard back:
 
-1. Install v2 and set `EPD_TIMEZONE` (was `EPD_LOCATION`).
+1. Install v2 and set `EPD_TIMEZONE` (was `EPD_LOCATION`). `/etc/default/epd`
+   is a conffile, so an upgrade keeps your v1 copy by default: install with
+   `dpkg -i --force-confnew` (or merge `/etc/default/epd.dpkg-new` by hand)
+   to get the v2 variables, and delete any leftover `.dpkg-old` copy, which
+   still holds your v1 secrets.
 2. Create the `tasks`, `projects` and `weather` providers from
    `examples/baselines/tasks-weather-calendar`, moving your Tududi token (and
    OpenWeatherMap key, if you keep that backend) into provider secrets.
