@@ -50,6 +50,7 @@ type config struct {
 	token         string
 	stateDir      string
 	clock         *clock.Fake
+	minInterval   time.Duration
 }
 
 // Option customises the harness.
@@ -67,6 +68,10 @@ func WithStateDir(dir string) Option { return func(c *config) { c.stateDir = dir
 // WithClock shares a fake clock, e.g. across a simulated restart.
 func WithClock(c *clock.Fake) Option { return func(cfg *config) { cfg.clock = c } }
 
+// WithMinInterval sets the minimum time between panel writes (default
+// daemon.DefaultMinInterval).
+func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInterval = d } }
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -83,10 +88,11 @@ func New(t testing.TB, opts ...Option) *Harness {
 	p := panel.NewFake(cfg.width, cfg.height)
 
 	srv, err := daemon.New(daemon.Options{
-		Panel:    p,
-		Clock:    cfg.clock,
-		StateDir: cfg.stateDir,
-		Token:    cfg.token,
+		Panel:       p,
+		Clock:       cfg.clock,
+		StateDir:    cfg.stateDir,
+		Token:       cfg.token,
+		MinInterval: cfg.minInterval,
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)

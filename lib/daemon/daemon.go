@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/justmiles/epd/lib/clock"
 	"github.com/justmiles/epd/lib/panel"
@@ -34,6 +35,9 @@ type Options struct {
 	StateDir string
 	// Token, when non-empty, is required as a bearer token on every request.
 	Token string
+	// MinInterval is the minimum time between panel writes; writes sooner
+	// than that are coalesced to the newest. Defaults to DefaultMinInterval.
+	MinInterval time.Duration
 }
 
 // Server is the display server.
@@ -56,7 +60,10 @@ func New(opts Options) (*Server, error) {
 	if err := os.MkdirAll(opts.StateDir, 0o700); err != nil {
 		return nil, fmt.Errorf("daemon: state dir: %w", err)
 	}
-	c := &core{panel: opts.Panel, clock: opts.Clock}
+	if opts.MinInterval <= 0 {
+		opts.MinInterval = DefaultMinInterval
+	}
+	c := newCore(opts.Panel, opts.Clock, opts.MinInterval)
 
 	mux := http.NewServeMux()
 	mountREST(mux, c)

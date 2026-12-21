@@ -106,14 +106,9 @@ func (c *core) expire(s *screen) {
 	c.current = nil
 	c.expiry = nil
 	if err := c.writePanelLocked(c.baselineFrame()); err != nil {
-		c.logf("expire: %v", err)
+		logf("expire: %v", err)
 	}
 }
 
-func (c *core) writePanelLocked(f *panel.Frame) error {
-	if err := c.panel.Refresh(f); err != nil {
-		return fmt.Errorf("panel refresh: %w", err)
-	}
-	return nil
-}
-
+// writePanelLocked hands f to the serialized panel queue.
+func (c *core) writePanelLocked(f *panel.Frame) error { return c.writer.write(f) }

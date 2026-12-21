@@ -22,6 +22,18 @@ type core struct {
 	mu      sync.Mutex // guards everything below
 	current *screen    // nil = the baseline slot (see screens.go)
 	expiry  clock.Timer
+	writer  *panelWriter
+}
+
+func newCore(p panel.Panel, clk clock.Clock, minInterval time.Duration) *core {
+	c := &core{panel: p, clock: clk}
+	c.writer = &panelWriter{
+		panel:       p,
+		clock:       clk,
+		minInterval: minInterval,
+		lock:        func() func() { c.mu.Lock(); return c.mu.Unlock },
+	}
+	return c
 }
 
 // panelInfo reports the panel's dimensions.
@@ -73,7 +85,7 @@ func (e *overflowError) Error() string {
 		e.OverflowPx, e.Width, e.Height)
 }
 
-func (c *core) logf(format string, args ...any) { log.Printf("daemon: "+format, args...) }
+func logf(format string, args ...any) { log.Printf("daemon: "+format, args...) }
 
 func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	if strings.TrimSpace(in.Template) == "" {
@@ -125,13 +137,14 @@ func (c *core) statusLocked() status {
 	return st
 }
 
-// display returns the frame currently on the panel as PNG. Before anything
-// has been shown it is a blank (white) frame.
+// display returns the frame physically on the panel as PNG (a push still
+// waiting out the minimum interval is not shown yet). Before anything has
+// been written it is a blank (white) frame.
 func (c *core) display() ([]byte, error) {
 	c.mu.Lock()
-	f := c.baselineFrame()
-	if c.current != nil {
-		f = c.current.frame
+	f := c.writer.onPanel
+	if f == nil {
+		f = c.baselineFrame()
 	}
 	c.mu.Unlock()
 	return render.EncodePNG(f)
