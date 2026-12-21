@@ -42,20 +42,40 @@ const (
 	kindClear    = "clear"
 )
 
+// DefaultPushTTL is the default_ttl `epd serve` starts with: a push sent
+// without a ttl (one-off messages, notes from a call) clears itself after
+// this long and the display returns to its baseline.
+const DefaultPushTTL = 15 * time.Minute
+
 // parseTTL accepts a TTL as a number of seconds or a Go duration string
-// ("90s", "15m", "2h"). nil or "" means no TTL (stay until replaced).
-func parseTTL(v any) (time.Duration, error) {
+// ("90s", "15m", "2h"). "none" or 0 means no expiry (stay until replaced).
+// set is false when v is nil or "": the caller then applies the default.
+func parseTTL(v any) (d time.Duration, set bool, err error) {
 	if s, ok := v.(string); v == nil || ok && strings.TrimSpace(s) == "" {
-		return 0, nil
+		return 0, false, nil
 	}
-	d, err := parseDuration("ttl", v)
-	if err != nil {
-		return 0, err
+	if s, ok := v.(string); ok && strings.EqualFold(strings.TrimSpace(s), "none") {
+		return 0, true, nil
 	}
-	if d <= 0 {
-		return 0, &argError{"ttl must be positive (omit it to keep the screen until replaced)"}
+	if d, err = parseDuration("ttl", v); err != nil {
+		return 0, false, err
 	}
-	return d, nil
+	if d < 0 {
+		return 0, false, &argError{`ttl must not be negative (use "none" to keep the screen until replaced)`}
+	}
+	return d, true, nil
+}
+
+// resolveTTL parses a push's ttl, applying the default_ttl setting when it
+// was omitted. 0 means no expiry. Callers must not hold c.mu.
+func (c *core) resolveTTL(v any) (time.Duration, error) {
+	d, set, err := parseTTL(v)
+	if err != nil || set {
+		return d, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.defaultTTL, nil
 }
 
 // showLocked makes s the current screen, expiring ttl after s.pushedAt

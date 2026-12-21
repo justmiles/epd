@@ -13,7 +13,7 @@ import (
 )
 
 const serverInstructions = `epd drives a %[1]dx%[2]d black-and-white e-paper display on the user's desk.
-Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. Give temporary content a ttl so it disappears on its own; without one a screen stays until replaced. The panel is redrawn at most every %[3]s: rapid pushes are coalesced to the newest, so get_display may briefly lag a push. Use get_display to see exactly what the user sees, and list_history + reshow to bring back an earlier screen.
+Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. A push without a ttl clears itself after the server default_ttl (see get_settings; 15m unless changed) and the baseline returns. Pass a longer ttl for content that should stay up, or ttl "none" to keep it until replaced. The panel is redrawn at most every %[3]s: rapid pushes are coalesced to the newest, so get_display may briefly lag a push. Use get_display to see exactly what the user sees, and list_history + reshow to bring back an earlier screen.
 When no push is showing, the active baseline shows: a named template screen (save_baseline, render_preview, activate_baseline) that re-renders on an interval; show_markdown accepts the same template syntax, rendered once.
 Screens are tiny: keep content short (a heading, a few bullets or a small table). The Markdown owns the whole screen: no header, footer, date or margins are added.`
 
@@ -218,7 +218,8 @@ func mcpTools(c *core, w, h int) []mcpTool {
 func ttlParam() mcp.ToolOption {
 	return mcp.WithString("ttl", mcp.Description(
 		"Optional time to live, as a duration (\"90s\", \"15m\", \"2h\") or seconds. When it expires the display returns "+
-			"to its default screen, not to an earlier push. Omit it for content that should stay until replaced."))
+			"to its default screen, not to an earlier push. Omit it to use the server default_ttl (15m unless changed); "+
+			"use \"none\" to keep the screen until replaced."))
 }
 
 // refreshParam is the optional refresh hint shared by every tool that

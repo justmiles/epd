@@ -29,6 +29,10 @@ type core struct {
 	history historyRecord
 	closed  bool
 
+	// defaultTTL applies to a push or reshow sent without a ttl; 0 means
+	// such a screen stays until replaced (screens.go, settings.go).
+	defaultTTL time.Duration
+
 	// Baselines (baseline.go).
 	loc            *time.Location        // server timezone for templates
 	sources        map[string]dataSource // template data by name (pipeline.go)
@@ -139,7 +143,7 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	if strings.TrimSpace(in.Template) == "" {
 		return nil, &argError{"template is required"}
 	}
-	ttl, err := parseTTL(in.TTL)
+	ttl, err := c.resolveTTL(in.TTL)
 	if err != nil {
 		return nil, err
 	}

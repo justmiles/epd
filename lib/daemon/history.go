@@ -110,7 +110,7 @@ func (e *notFoundError) Error() string { return e.msg }
 
 // reshow redisplays a history entry's stored frame unchanged.
 func (c *core) reshow(in reshowInput) (*shown, error) {
-	ttl, err := parseTTL(in.TTL)
+	ttl, err := c.resolveTTL(in.TTL)
 	if err != nil {
 		return nil, err
 	}

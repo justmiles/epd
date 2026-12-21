@@ -67,7 +67,8 @@ func scheduleMCPTools(c *core) []mcpTool {
 			tool: mcp.NewTool("get_settings",
 				mcp.WithDescription(
 					"Use this to read server settings: timezone (used by schedules and {{ .time.now }}), "+
-						"render_interval (how often the active baseline re-renders), min_interval (minimum time between panel redraws) "+
+						"render_interval (how often the active baseline re-renders), min_interval (minimum time between panel redraws), "+
+						"default_ttl (how long a push without a ttl stays before the baseline returns; 0s = until replaced) "+
 						"and refresh (partial_max_area, full_every, full_max_age: when updates use a partial refresh and when a full one clears ghosting)."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithDestructiveHintAnnotation(false),
@@ -88,6 +89,9 @@ func scheduleMCPTools(c *core) []mcpTool {
 					fmt.Sprintf("How often the active baseline re-renders (at least %s).", MinRenderInterval)+durationDesc)),
 				mcp.WithAny("min_interval", mcp.Description(
 					"Minimum time between panel redraws; faster pushes are coalesced to the newest."+durationDesc)),
+				mcp.WithAny("default_ttl", mcp.Description(
+					"How long a push or reshow sent without a ttl stays before the display returns to its baseline. "+
+						"\"none\" or 0 makes such pushes stay until replaced."+durationDesc)),
 				mcp.WithObject("refresh", mcp.Description("Partial/full refresh tuning; pass only the fields to change."),
 					mcp.Properties(map[string]any{
 						"partial_max_area": map[string]any{"type": "number",

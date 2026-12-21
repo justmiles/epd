@@ -4,6 +4,24 @@ All notable changes to this project are documented here. Versions follow
 [Semantic Versioning](https://semver.org/). Releases before 2.0.0 are listed
 on the [GitHub releases page](https://github.com/justmiles/epd/releases).
 
+## [2.1.0] - 2026-12-21
+
+### Added
+
+- **Default TTL for pushes**: a push or reshow sent without a `ttl` now
+  clears itself after the server's `default_ttl` (15 minutes) and the
+  baseline returns. Good for one-time messages and notes from a call.
+  Change it with `set_settings default_ttl` (persists), or seed it with
+  `epd serve --default-ttl` / `EPD_DEFAULT_TTL`.
+- `ttl: "none"` (or `0`) keeps a push until it is replaced.
+
+### Changed
+
+- **Behaviour change:** in 2.0.0 a push without a `ttl` stayed until
+  replaced. To keep that, set `default_ttl` to `0` (or
+  `EPD_DEFAULT_TTL=0`), or send `ttl: "none"` on the pushes that should stay.
+- `ttl: 0` is now accepted and means "no expiry" instead of being rejected.
+
 ## [2.0.0] - 2026-12-21
 
 v2 turns `epd` from a single-purpose dashboard into a generic display server
@@ -78,4 +96,5 @@ is no longer built in; it ships as an example baseline instead.
 
 See [Upgrading from v1](README.md#upgrading-from-v1) in the README.
 
+[2.1.0]: https://github.com/justmiles/epd/releases/tag/v2.1.0
 [2.0.0]: https://github.com/justmiles/epd/releases/tag/v2.0.0

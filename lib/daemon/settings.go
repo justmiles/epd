@@ -67,6 +67,7 @@ type settingsRecord struct {
 	Timezone       string         `json:"timezone,omitempty"`
 	RenderInterval *duration      `json:"render_interval,omitempty"`
 	MinInterval    *duration      `json:"min_interval,omitempty"`
+	DefaultTTL     *duration      `json:"default_ttl,omitempty"`
 	Refresh        *refreshRecord `json:"refresh,omitempty"`
 }
 
@@ -82,6 +83,7 @@ type settingsView struct {
 	Timezone       string      `json:"timezone"`
 	RenderInterval duration    `json:"render_interval"`
 	MinInterval    duration    `json:"min_interval"`
+	DefaultTTL     duration    `json:"default_ttl"` // 0s: pushes without a ttl stay
 	Refresh        refreshView `json:"refresh"`
 }
 
@@ -98,6 +100,7 @@ type settingsInput struct {
 	Timezone       *string       `json:"timezone"`
 	RenderInterval any           `json:"render_interval"`
 	MinInterval    any           `json:"min_interval"`
+	DefaultTTL     any           `json:"default_ttl"`
 	Refresh        *refreshInput `json:"refresh"`
 }
 
@@ -113,6 +116,7 @@ type settingsChange struct {
 	loc            *time.Location
 	renderInterval *time.Duration
 	minInterval    *time.Duration
+	defaultTTL     *time.Duration
 	partialMaxArea *float64
 	fullEvery      *int
 	fullMaxAge     *time.Duration
@@ -180,6 +184,15 @@ func parseSettings(in settingsInput) (settingsChange, error) {
 		}
 		ch.minInterval = &d
 	}
+	if in.DefaultTTL != nil {
+		d, set, err := parseTTL(in.DefaultTTL)
+		if err != nil {
+			return ch, &argError{strings.Replace(err.Error(), "ttl", "default_ttl", 1)}
+		}
+		if set {
+			ch.defaultTTL = &d
+		}
+	}
 	return ch, parseRefreshTuning(in.Refresh, &ch)
 }
 
@@ -201,6 +214,9 @@ func (c *core) applySettingsLocked(ch settingsChange) (tzChanged bool) {
 	}
 	if ch.minInterval != nil {
 		c.writer.minInterval = *ch.minInterval
+	}
+	if ch.defaultTTL != nil {
+		c.defaultTTL = *ch.defaultTTL
 	}
 	if ch.partialMaxArea != nil {
 		c.writer.tuning.PartialMaxArea = *ch.partialMaxArea
@@ -226,6 +242,10 @@ func (r *settingsRecord) merge(ch settingsChange) {
 	if ch.minInterval != nil {
 		d := duration(*ch.minInterval)
 		r.MinInterval = &d
+	}
+	if ch.defaultTTL != nil {
+		d := duration(*ch.defaultTTL)
+		r.DefaultTTL = &d
 	}
 	if ch.partialMaxArea == nil && ch.fullEvery == nil && ch.fullMaxAge == nil {
 		return
@@ -272,6 +292,10 @@ func (c *core) restoreSettingsLocked() {
 		v := time.Duration(*d)
 		ch.minInterval = &v
 	}
+	if d := c.settings.DefaultTTL; d != nil && *d >= 0 {
+		v := time.Duration(*d)
+		ch.defaultTTL = &v
+	}
 	if r := c.settings.Refresh; r != nil {
 		// Restore only values parseRefreshTuning would accept.
 		if a := r.PartialMaxArea; a != nil && *a > 0 && *a <= 1 {
@@ -294,6 +318,7 @@ func (c *core) settingsViewLocked() settingsView {
 		Timezone:       c.loc.String(),
 		RenderInterval: duration(c.renderInterval),
 		MinInterval:    duration(c.writer.minInterval),
+		DefaultTTL:     duration(c.defaultTTL),
 		Refresh:        refreshView{PartialMaxArea: t.PartialMaxArea, FullEvery: t.FullEvery, FullMaxAge: duration(t.FullMaxAge)},
 	}
 }

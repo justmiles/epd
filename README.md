@@ -7,7 +7,8 @@ on a Raspberry Pi into a display that AI agents and scripts can drive:
 - **REST** at `http://HOST:8080/api/v1` - the same operations for curl, cron or any language.
 - **CLI** - `epd push`, `epd baseline ...`, `epd provider ...` against the REST API.
 
-Agents push one-off screens (Markdown or PNG, with an optional TTL). When
+Agents push one-off screens (Markdown or PNG). A push clears itself after its
+TTL (15 minutes by default) so one-time messages and call notes do not linger. When
 nothing is pushed, the active **baseline** shows: a named Markdown template
 fed by **providers** (weather, any JSON API), re-rendered on an interval and
 switched by a **schedule**. The server rejects content that does not fit,
@@ -41,6 +42,7 @@ Server configuration (`/etc/default/epd`, or `epd serve` flags):
 | `EPD_STATE_DIR` | `/var/lib/epd` | Baselines, providers, secrets, schedule, history |
 | `EPD_TIMEZONE` | `UTC` | Initial timezone (changeable via settings) |
 | `EPD_RENDER_INTERVAL`, `EPD_MIN_INTERVAL` | `15m`, `30s` | Initial baseline re-render and minimum redraw intervals |
+| `EPD_DEFAULT_TTL` | `15m` | Initial lifetime of a push sent without a `ttl` (`0` = until replaced) |
 
 Refresh tuning (`EPD_REFRESH_*`) is commented in the file. The package
 installs it mode 0600 and creates `/var/lib/epd`. API keys and tokens for

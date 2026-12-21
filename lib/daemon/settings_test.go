@@ -16,6 +16,7 @@ type settingsBody struct {
 	Timezone       string `json:"timezone"`
 	RenderInterval string `json:"render_interval"`
 	MinInterval    string `json:"min_interval"`
+	DefaultTTL     string `json:"default_ttl"`
 	Error          string `json:"error"`
 }
 

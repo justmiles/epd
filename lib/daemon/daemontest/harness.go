@@ -57,6 +57,7 @@ type config struct {
 	endpoints      providers.Endpoints
 	location       *time.Location
 	refresh        daemon.RefreshTuning
+	defaultTTL     time.Duration
 }
 
 // Option customises the harness.
@@ -125,6 +126,7 @@ func New(t testing.TB, opts ...Option) *Harness {
 		RenderInterval: cfg.renderInterval,
 		Location:       cfg.location,
 		Refresh:        cfg.refresh,
+		DefaultTTL:     cfg.defaultTTL,
 		SkipFsync:      true,
 		// Never reach real services from tests: unset endpoints fail fast.
 		ProviderEndpoints: withUnreachable(cfg.endpoints),
@@ -264,3 +266,7 @@ func CallTool(t testing.TB, c *client.Client, name string, args map[string]any) 
 	}
 	return res
 }
+
+// WithDefaultTTL sets the default TTL for pushes sent without one, as
+// `epd serve` does from EPD_DEFAULT_TTL (default: none, pushes stay).
+func WithDefaultTTL(d time.Duration) Option { return func(c *config) { c.defaultTTL = d } }

@@ -44,6 +44,10 @@ type Options struct {
 	// Refresh tunes partial vs full refresh selection; zero fields take
 	// DefaultRefreshTuning.
 	Refresh RefreshTuning
+	// DefaultTTL applies to pushes (and reshows) sent without a ttl. Zero
+	// means they stay until replaced. `epd serve` seeds it with
+	// DefaultPushTTL; a value set through set_settings wins.
+	DefaultTTL time.Duration
 	// RenderInterval is how often the active baseline is re-rendered.
 	// Defaults to DefaultRenderInterval.
 	RenderInterval time.Duration
@@ -92,6 +96,7 @@ func New(opts Options) (*Server, error) {
 		opts.Location = time.UTC
 	}
 	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.RenderInterval, opts.Location, opts.Refresh)
+	c.defaultTTL = max(opts.DefaultTTL, 0) // restore() may override it from settings.json
 	c.renderer = newRenderer(opts, c)
 	reg, err := providers.Open(opts.StateDir, providers.Options{
 		HTTPClient: opts.HTTPClient,

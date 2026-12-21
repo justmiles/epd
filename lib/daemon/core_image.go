@@ -63,14 +63,15 @@ type showImageInput struct {
 	Dither *bool  `json:"dither"`
 	Title  string `json:"title"`
 	Source string `json:"source"`
-	// TTL is seconds (number) or a Go duration string; empty = no expiry.
+	// TTL is seconds (number) or a Go duration string; empty = the
+	// default_ttl setting; "none" or 0 = no expiry.
 	TTL any `json:"ttl"`
 	// Refresh is auto (default), partial or full.
 	Refresh string `json:"refresh"`
 }
 
 func (c *core) showImage(ctx context.Context, in showImageInput) (*shown, error) {
-	ttl, err := parseTTL(in.TTL)
+	ttl, err := c.resolveTTL(in.TTL)
 	if err != nil {
 		return nil, err
 	}

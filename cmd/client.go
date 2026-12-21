@@ -119,7 +119,7 @@ func newPushCmd(r *remote) *cobra.Command {
 	f := cmd.Flags()
 	f.StringVar(&in.Title, "title", "", "title recorded in history")
 	f.StringVar(&in.Source, "source", "cli", "source recorded in history")
-	f.StringVar(&in.TTL, "ttl", "", "show for this long (e.g. 10m), then return to the baseline; default forever")
+	f.StringVar(&in.TTL, "ttl", "", "show for this long (e.g. 10m), then return to the baseline; default: the server default_ttl; \"none\" keeps it until replaced")
 	f.StringVar(&in.Refresh, "refresh", "", "panel refresh: auto (default), partial or full")
 	return cmd
 }
@@ -152,7 +152,7 @@ func newImageCmd(r *remote) *cobra.Command {
 	f.BoolVar(&in.NoDither, "no-dither", false, "threshold to black and white instead of dithering")
 	f.StringVar(&in.Title, "title", "", "title recorded in history")
 	f.StringVar(&in.Source, "source", "cli", "source recorded in history")
-	f.StringVar(&in.TTL, "ttl", "", "show for this long (e.g. 10m), then return to the baseline; default forever")
+	f.StringVar(&in.TTL, "ttl", "", "show for this long (e.g. 10m), then return to the baseline; default: the server default_ttl; \"none\" keeps it until replaced")
 	f.StringVar(&in.Refresh, "refresh", "", "panel refresh: auto (default), partial or full")
 	return cmd
 }
@@ -255,7 +255,7 @@ func newReshowCmd(r *remote) *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&ttl, "ttl", "", "show for this long (e.g. 10m), then return to the baseline; default forever")
+	cmd.Flags().StringVar(&ttl, "ttl", "", "show for this long (e.g. 10m), then return to the baseline; default: the server default_ttl; \"none\" keeps it until replaced")
 	return cmd
 }
 
@@ -545,7 +545,7 @@ func newSettingsCmd(r *remote) *cobra.Command {
 	}
 	set := &cobra.Command{
 		Use:   "set <key=value>...",
-		Short: "Change settings, e.g. timezone=America/Chicago render_interval=15m refresh.full_every=10",
+		Short: "Change settings, e.g. timezone=America/Chicago default_ttl=15m render_interval=15m refresh.full_every=10",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			change, err := parseSettings(args)

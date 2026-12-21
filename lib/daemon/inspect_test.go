@@ -16,6 +16,7 @@ type statusBody struct {
 	Source    string     `json:"source"`
 	PushedAt  *time.Time `json:"pushed_at"`
 	ExpiresAt *time.Time `json:"expires_at"`
+	HistoryID string     `json:"history_id"`
 	Baseline  *struct {
 		Name       string     `json:"name"`
 		RenderedAt *time.Time `json:"rendered_at"`

@@ -18,9 +18,10 @@ Ask `get_status` for the real panel size before assuming 800x480.
 
 ## Concepts
 
-- **Push**: a one-off screen (`show_markdown`, `show_image`). Stays until
-  replaced, or until its optional `ttl` (`"10m"` or seconds) expires; then the
-  baseline returns. Newest push wins. Templates in a push render once.
+- **Push**: a one-off screen (`show_markdown`, `show_image`). Shows until its
+  `ttl` (`"10m"` or seconds) expires, then the baseline returns. Without a
+  `ttl` the server `default_ttl` applies (15m unless changed); `ttl: "none"`
+  keeps it until replaced. Newest push wins. Templates in a push render once.
 - **Baseline**: a named template screen shown when no push is active,
   re-rendered every `render_interval` (default 15m). A failed re-render keeps
   the last good screen and shows a small "!" in the corner; `get_status`
@@ -59,7 +60,7 @@ Every MCP tool has a REST route. Bodies are JSON; PNGs are base64
 | `set_schedule` {rules, default} | `PUT /schedule` | `epd schedule set [file.json]` |
 | `get_schedule` | `GET /schedule` | `epd schedule get` |
 | `get_settings` | `GET /settings` | `epd settings get` |
-| `set_settings` {timezone, render_interval, min_interval, refresh{...}} | `PATCH /settings` | `epd settings set k=v ...` |
+| `set_settings` {timezone, render_interval, min_interval, default_ttl, refresh{...}} | `PATCH /settings` | `epd settings set k=v ...` |
 
 CLI connection: `--server` / `EPD_SERVER` (default `http://localhost:8080`),
 `--token` / `EPD_API_TOKEN`.
@@ -70,8 +71,9 @@ come back as tool errors with the same text.
 
 ## Workflows
 
-- **Push something**: `show_markdown` with a short template and a `ttl` for
-  anything temporary; read the returned image to confirm.
+- **Push something**: `show_markdown` with a short template; it clears after
+  `default_ttl` (15m). Pass a longer `ttl` for things that should stay up, or
+  `"none"` to pin it. Read the returned image to confirm.
 - **Author a baseline**: `set_provider` -> `get_provider_data` (learn field
   names) -> `render_preview` until it looks right with `overflow_px: 0` ->
   `save_baseline` -> `activate_baseline`. Activation holds until the next
@@ -143,6 +145,7 @@ value deletes one.
 First matching rule wins, else `default`. `end` is exclusive, `24:00` is
 allowed, `end` before `start` wraps past midnight, no `days` = every day.
 Settings: `timezone` (IANA), `render_interval` (>= 1m), `min_interval`,
+`default_ttl` (push lifetime when no `ttl` is given; `0`/`"none"` = until replaced),
 `refresh` {`partial_max_area` (0-1], `full_every`, `full_max_age`}.
 
 ## Examples

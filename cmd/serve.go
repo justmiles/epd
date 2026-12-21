@@ -51,6 +51,7 @@ func newServeCmd() *cobra.Command {
 		timezone       string
 		renderInterval time.Duration
 		minInterval    time.Duration
+		defaultTTL     time.Duration
 		refresh        daemon.RefreshTuning
 	)
 	cmd := &cobra.Command{
@@ -76,6 +77,7 @@ epd commands:
 			srv, err := daemon.New(daemon.Options{
 				Panel: p, StateDir: stateDir, Token: apiToken,
 				Location: loc, RenderInterval: renderInterval, MinInterval: minInterval, Refresh: refresh,
+				DefaultTTL: defaultTTL,
 			})
 			if err != nil {
 				return fmt.Errorf("initialize server: %v", err)
@@ -127,6 +129,9 @@ epd commands:
 	f.DurationVar(&minInterval, "min-interval",
 		envDefaultDuration("EPD_MIN_INTERVAL", daemon.DefaultMinInterval),
 		"initial minimum time between panel redraws; set_settings overrides it (env: EPD_MIN_INTERVAL)")
+	f.DurationVar(&defaultTTL, "default-ttl",
+		envDefaultDuration("EPD_DEFAULT_TTL", daemon.DefaultPushTTL),
+		"initial default TTL for pushes sent without one (0 = they stay until replaced); set_settings overrides it (env: EPD_DEFAULT_TTL)")
 	d := daemon.DefaultRefreshTuning
 	f.Float64Var(&refresh.PartialMaxArea, "refresh-partial-max-area",
 		envDefaultFloat("EPD_REFRESH_PARTIAL_MAX_AREA", d.PartialMaxArea),

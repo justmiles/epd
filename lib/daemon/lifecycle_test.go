@@ -84,7 +84,7 @@ func TestTTLAcceptsSeconds(t *testing.T) {
 
 func TestInvalidTTLIsRejected(t *testing.T) {
 	h := daemontest.New(t)
-	for _, ttl := range []any{"soon", "-5m", 0} {
+	for _, ttl := range []any{"soon", "-5m", -30} {
 		resp := h.REST(t, http.MethodPost, "/api/v1/screens/markdown", map[string]any{"template": "# x", "ttl": ttl})
 		if resp.StatusCode != http.StatusBadRequest {
 			t.Errorf("ttl %v: status %d, want 400", ttl, resp.StatusCode)
