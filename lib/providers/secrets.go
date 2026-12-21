@@ -92,22 +92,9 @@ func (r *Registry) redactorLocked() *strings.Replacer {
 	return strings.NewReplacer(pairs...)
 }
 
-func (r *Registry) redact(s string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.redactLocked(s)
-}
-
 func (r *Registry) redactLocked(s string) string { return r.redactorLocked().Replace(s) }
 
-// redactValue redacts secret values anywhere inside JSON-like data.
-func (r *Registry) redactValue(v any) any {
-	r.mu.Lock()
-	rep := r.redactorLocked()
-	r.mu.Unlock()
-	return redactWith(rep, v)
-}
-
+// redactWith redacts secret values anywhere inside JSON-like data.
 func redactWith(rep *strings.Replacer, v any) any {
 	switch t := v.(type) {
 	case string:

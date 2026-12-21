@@ -156,7 +156,11 @@ type instance struct {
 	def  definition
 	prov Provider
 
-	mu        sync.Mutex // serializes fetches; guards below
+	// Lock order: fetchMu, then Registry.mu, then mu. mu is only held
+	// briefly and never while taking Registry.mu or fetching upstream.
+	fetchMu sync.Mutex // serializes fetches (held across the upstream call)
+
+	mu        sync.Mutex // guards below
 	data      any
 	hasData   bool
 	fetchedAt time.Time
@@ -428,12 +432,17 @@ func (r *Registry) TemplateData(now time.Time) (data map[string]any, warnings []
 
 // refresh returns the instance's snapshot, fetching if the cache is stale.
 func (r *Registry) refresh(inst *instance, now time.Time) Snapshot {
+	inst.fetchMu.Lock()
+	defer inst.fetchMu.Unlock()
+	inst.mu.Lock()
+	due := !inst.hasData || !now.Before(inst.fetchedAt.Add(inst.prov.TTL()))
+	inst.mu.Unlock()
+	if due {
+		r.fetch(inst, now)
+	}
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
-	if !inst.hasData || !now.Before(inst.fetchedAt.Add(inst.prov.TTL())) {
-		r.fetchLocked(inst, now)
-	}
-	s := Snapshot{Name: inst.name, Type: inst.def.Type, HasData: inst.hasData, Data: inst.data, Error: inst.err}
+	s :=Snapshot{Name: inst.name, Type: inst.def.Type, HasData: inst.hasData, Data: inst.data, Error: inst.err}
 	if inst.hasData {
 		at := inst.fetchedAt
 		s.FetchedAt = &at
@@ -445,13 +454,16 @@ func (r *Registry) refresh(inst *instance, now time.Time) Snapshot {
 	return s
 }
 
-// fetchLocked fetches fresh data. Caller holds inst.mu (not r.mu).
-func (r *Registry) fetchLocked(inst *instance, now time.Time) {
+// fetch fetches fresh data. Caller holds inst.fetchMu but neither r.mu nor
+// inst.mu: the secrets and the redactor are snapshotted under r.mu up
+// front, and inst.mu is taken only to store the result.
+func (r *Registry) fetch(inst *instance, now time.Time) {
 	r.mu.Lock()
 	secrets := map[string]string{}
 	for k, v := range r.secrets[inst.name] {
 		secrets[k] = v
 	}
+	rep := r.redactorLocked()
 	r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), fetchTimeout)
 	defer cancel()
@@ -463,14 +475,20 @@ func (r *Registry) fetchLocked(inst *instance, now time.Time) {
 	}
 	v, err := inst.prov.Fetch(ctx, env)
 	if err != nil {
-		inst.err, inst.errAt = r.redact(err.Error()), now
-		r.opts.Logf("provider %q: fetch failed: %s", inst.name, inst.err)
+		msg := rep.Replace(err.Error())
+		inst.mu.Lock()
+		inst.err, inst.errAt = msg, now
+		inst.mu.Unlock()
+		r.opts.Logf("provider %q: fetch failed: %s", inst.name, msg)
 		return
 	}
 	// Cache redacted: templates, the panel and every read path only ever
 	// see "[redacted]" where an upstream echoed a secret.
-	inst.data, inst.hasData, inst.fetchedAt = r.redactValue(v), true, now
+	data := redactWith(rep, v)
+	inst.mu.Lock()
+	inst.data, inst.hasData, inst.fetchedAt = data, true, now
 	inst.err, inst.errAt = "", time.Time{}
+	inst.mu.Unlock()
 }
 
 func (r *Registry) summaryLocked(inst *instance) Summary {
