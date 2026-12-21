@@ -7,3 +7,6 @@ dist/
 TODOs.md
 TODO.md
 epd-armv6
+
+# Local issue tracker (gitignored; lives only in the main checkout)
+.scratch/

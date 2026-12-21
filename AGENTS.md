@@ -315,3 +315,19 @@ Releases are automated via **Drone CI** (`.drone.yml`) on `v*` tag pushes:
 - `goreleaser release --clean` builds all targets defined in `.goreleaser.yaml`.
 - Artifacts: `epd_Linux_x86_64.tar.gz`, `epd_Linux_armv6.tar.gz`, `epd_<version>_linux_armv6.deb`.
 - The `.deb` installs a systemd service (`/etc/systemd/system/epd.service`) and an environment file (`/etc/default/epd`).
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked locally as markdown files under `.scratch/<feature>/` (gitignored, main checkout only). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root, created lazily. See `docs/agents/domain.md`.
