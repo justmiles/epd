@@ -53,6 +53,7 @@ type config struct {
 	httpClient     *http.Client
 	minInterval    time.Duration
 	renderInterval time.Duration
+	location       *time.Location
 }
 
 // Option customises the harness.
@@ -82,6 +83,10 @@ func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInt
 // (default daemon.DefaultRenderInterval).
 func WithRenderInterval(d time.Duration) Option { return func(c *config) { c.renderInterval = d } }
 
+// WithLocation seeds the server timezone (default UTC), as `epd serve`
+// does from EPD_TIMEZONE. A timezone set through set_settings wins.
+func WithLocation(loc *time.Location) Option { return func(c *config) { c.location = loc } }
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -105,6 +110,7 @@ func New(t testing.TB, opts ...Option) *Harness {
 		HTTPClient:     cfg.httpClient,
 		MinInterval:    cfg.minInterval,
 		RenderInterval: cfg.renderInterval,
+		Location:       cfg.location,
 		SkipFsync:      true,
 	})
 	if err != nil {

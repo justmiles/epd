@@ -205,6 +205,7 @@ func (c *core) persistLocked() error {
 func (c *core) restore() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.restoreSettingsLocked()
 	if _, err := c.store.readJSON(historyFile, &c.history); err != nil {
 		logf("restore history: %v", err)
 		c.history = historyRecord{}

@@ -81,7 +81,12 @@ func (c *core) renderTemplate(src string) (*renderOutput, error) {
 }
 
 // now is the current time in the server timezone.
-func (c *core) now() time.Time { return c.clock.Now().In(c.loc) }
+func (c *core) now() time.Time {
+	c.mu.Lock()
+	loc := c.loc
+	c.mu.Unlock()
+	return c.clock.Now().In(loc)
+}
 
 // templateData collects every source's data, keyed by source name.
 func (c *core) templateData(now time.Time) (map[string]any, error) {

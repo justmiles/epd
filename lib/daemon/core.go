@@ -42,6 +42,8 @@ type core struct {
 	schedTimer clock.Timer
 	schedGen   int    // bumped whenever the schedule or timezone changes
 	schedErr   string // last failed scheduled switch
+
+	settings settingsRecord // values set through the API (settings.go)
 }
 
 func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval, renderInterval time.Duration, loc *time.Location) *core {

@@ -27,8 +27,9 @@ func TestMCPListsToolsAndShowsMarkdown(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"activate_baseline", "clear", "delete_baseline", "get_display", "get_status", "list_baselines", "list_history",
-		"render_preview", "reshow", "save_baseline", "show_image", "show_markdown"}; !slices.Equal(names, want) {
+	if want := []string{"activate_baseline", "clear", "delete_baseline", "get_display", "get_schedule", "get_settings", "get_status",
+		"list_baselines", "list_history", "render_preview", "reshow", "save_baseline", "set_schedule", "set_settings",
+		"show_image", "show_markdown"}; !slices.Equal(names, want) {
 		t.Fatalf("tools = %v, want %v", names, want)
 	}
 
@@ -91,7 +92,8 @@ func TestMCPToolDescriptionsGuideRoutingAndAnnotateReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	readOnly := map[string]bool{"get_status": true, "get_display": true, "show_markdown": false, "show_image": false, "clear": false, "list_history": true, "reshow": false,
-		"render_preview": true, "save_baseline": false, "activate_baseline": false, "list_baselines": true, "delete_baseline": false}
+		"render_preview": true, "save_baseline": false, "activate_baseline": false, "list_baselines": true, "delete_baseline": false,
+		"set_schedule": false, "get_schedule": true, "set_settings": false, "get_settings": true}
 	for _, tool := range tools.Tools {
 		if !strings.HasPrefix(tool.Description, "Use ") {
 			t.Errorf("%s: description should lead with routing guidance (\"Use ...\"), got %q", tool.Name, tool.Description)

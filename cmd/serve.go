@@ -28,7 +28,22 @@ var (
 	apiToken                 string
 	stateDir                 string
 	refreshDashboardInterval time.Duration
+	serveTimezone            string
+	serveRenderInterval      time.Duration
+	serveMinInterval         time.Duration
 )
+
+// envDefaultDuration returns the duration in the environment variable if set
+// and valid, otherwise the fallback.
+func envDefaultDuration(envVar string, fallback time.Duration) time.Duration {
+	if v := os.Getenv(envVar); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			return d
+		}
+		log.Printf("ignoring %s=%q: not a duration", envVar, v)
+	}
+	return fallback
+}
 
 func init() {
 	rootCmd.AddCommand(serveCmd)
@@ -39,6 +54,14 @@ func init() {
 		"if set, every REST and MCP request must send 'Authorization: Bearer <token>' (env: EPD_API_TOKEN)")
 	serveCmd.PersistentFlags().StringVar(&stateDir, "state-dir", envDefault("EPD_STATE_DIR", "/var/lib/epd"),
 		"directory for persisted server state (env: EPD_STATE_DIR)")
+	serveCmd.PersistentFlags().StringVar(&serveTimezone, "timezone", envDefault("EPD_TIMEZONE", "UTC"),
+		"initial server timezone (IANA name) for schedules and templates; set_settings overrides it (env: EPD_TIMEZONE)")
+	serveCmd.PersistentFlags().DurationVar(&serveRenderInterval, "render-interval",
+		envDefaultDuration("EPD_RENDER_INTERVAL", daemon.DefaultRenderInterval),
+		"initial re-render interval of the active baseline; set_settings overrides it (env: EPD_RENDER_INTERVAL)")
+	serveCmd.PersistentFlags().DurationVar(&serveMinInterval, "min-interval",
+		envDefaultDuration("EPD_MIN_INTERVAL", daemon.DefaultMinInterval),
+		"initial minimum time between panel redraws; set_settings overrides it (env: EPD_MIN_INTERVAL)")
 	serveCmd.PersistentFlags().DurationVar(&refreshDashboardInterval, "refresh-dashboard-interval", 0,
 		"automatically refresh the dashboard at this interval (e.g. 5m, 1h); requires Tududi or --body-text flags")
 	// Register dashboard content flags so the scheduled refresh can be configured
@@ -74,7 +97,14 @@ Pass --refresh-dashboard-interval to also refresh the dashboard on a schedule:
 		}
 		epdServer := server.NewEPDServerWithDisplay(display.NewLocalDisplayWithPanel(p))
 
-		v2, err := daemon.New(daemon.Options{Panel: p, StateDir: stateDir, Token: apiToken})
+		loc, err := time.LoadLocation(serveTimezone)
+		if err != nil {
+			log.Fatalf("Invalid --timezone %q: %v", serveTimezone, err)
+		}
+		v2, err := daemon.New(daemon.Options{
+			Panel: p, StateDir: stateDir, Token: apiToken,
+			Location: loc, RenderInterval: serveRenderInterval, MinInterval: serveMinInterval,
+		})
 		if err != nil {
 			log.Fatalf("Failed to initialize HTTP server: %v", err)
 		}

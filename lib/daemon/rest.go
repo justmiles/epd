@@ -119,6 +119,23 @@ func mountREST(mux *http.ServeMux, c *core) {
 		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
 	})
 
+	mux.HandleFunc("GET "+APIPrefix+"/settings", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, c.getSettings())
+	})
+
+	mux.HandleFunc("PATCH "+APIPrefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
+		var in settingsInput
+		if !decodeOptional(w, r, &in) {
+			return
+		}
+		res, err := c.setSettings(in)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
 	mux.HandleFunc("GET "+APIPrefix+"/schedule", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.getSchedule())
 	})
