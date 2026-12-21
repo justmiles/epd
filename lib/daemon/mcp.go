@@ -13,7 +13,7 @@ import (
 )
 
 const serverInstructions = `epd drives a %[1]dx%[2]d black-and-white e-paper display on the user's desk.
-Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. Use get_display to see exactly what the user sees.
+Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. Give temporary content a ttl so it disappears on its own; without one a screen stays until replaced. The panel is redrawn at most every %[3]s: rapid pushes are coalesced to the newest, so get_display may briefly lag a push. Use get_display to see exactly what the user sees, and list_history + reshow to bring back an earlier screen.
 Screens are tiny: keep content short (a heading, a few bullets or a small table). The Markdown owns the whole screen: no header, footer, date or margins are added.`
 
 // newMCPHandler registers one MCP tool per core operation. To add a tool:
@@ -23,7 +23,7 @@ func newMCPHandler(c *core) http.Handler {
 	w, h := c.panel.Width(), c.panel.Height()
 	s := server.NewMCPServer("epd", "2",
 		server.WithToolCapabilities(false),
-		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h)),
+		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h, c.writer.minInterval)),
 	)
 	for _, t := range mcpTools(c, w, h) {
 		s.AddTool(t.tool, t.handler)
@@ -131,7 +131,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 		{
 			tool: mcp.NewTool("get_status",
 				mcp.WithDescription(
-					"Use this before changing the display, to learn what is showing (kind, title, source, pushed_at) "+
+					"Use this before changing the display, to learn what is showing (kind none|push|clear, title, source, pushed_at, expires_at, history_id) "+
 						"and the panel's width and height in pixels. Size content from these dimensions rather than assuming them."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithOpenWorldHintAnnotation(false),
