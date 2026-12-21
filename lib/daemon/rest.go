@@ -11,147 +11,79 @@ import (
 // REST routes. Each is a thin adapter over a core operation; keep the
 // operation names aligned with the MCP tool names.
 func mountREST(mux *http.ServeMux, c *core) {
-	mux.HandleFunc("POST "+APIPrefix+"/screens/markdown", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+APIPrefix+"/screens/markdown", handle(func(r *http.Request) (pushResponse, error) {
 		var in showMarkdownInput
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, &argError{"invalid JSON body: " + err.Error()})
-			return
+		if err := decodeBody(r, &in); err != nil {
+			return pushResponse{}, err
 		}
-		res, err := c.showMarkdown(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
-	})
+		return pushed(c.showMarkdown(in))
+	}))
 
-	mux.HandleFunc("POST "+APIPrefix+"/screens/image", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+APIPrefix+"/screens/image", handle(func(r *http.Request) (pushResponse, error) {
 		var in showImageInput
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
-			writeError(w, &argError{"invalid JSON body: " + err.Error()})
-			return
+		if err := decodeBody(r, &in); err != nil {
+			return pushResponse{}, err
 		}
-		res, err := c.showImage(r.Context(), in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
-	})
+		return pushed(c.showImage(r.Context(), in))
+	}))
 
-	mux.HandleFunc("POST "+APIPrefix+"/screens/clear", func(w http.ResponseWriter, r *http.Request) {
-		var in clearInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
-		st, err := c.clear(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, st)
-	})
+	mux.HandleFunc("POST "+APIPrefix+"/screens/clear", withBody(func(_ *http.Request, in clearInput) (status, error) {
+		return c.clear(in)
+	}))
 
 	mux.HandleFunc("GET "+APIPrefix+"/history", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.listHistory())
 	})
 
-	mux.HandleFunc("POST "+APIPrefix+"/history/{id}/reshow", func(w http.ResponseWriter, r *http.Request) {
-		var in reshowInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
+	mux.HandleFunc("POST "+APIPrefix+"/history/{id}/reshow", withBody(func(r *http.Request, in reshowInput) (pushResponse, error) {
 		in.ID = r.PathValue("id")
-		res, err := c.reshow(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
-	})
+		return pushed(c.reshow(in))
+	}))
 
-	mux.HandleFunc("POST "+APIPrefix+"/baselines/preview", func(w http.ResponseWriter, r *http.Request) {
-		var in previewInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
+	mux.HandleFunc("POST "+APIPrefix+"/baselines/preview", withBody(func(_ *http.Request, in previewInput) (previewResponse, error) {
 		res, err := c.renderPreview(in)
 		if err != nil {
-			writeError(w, err)
-			return
+			return previewResponse{}, err
 		}
-		writeJSON(w, http.StatusOK, previewResponse{OverflowPx: res.OverflowPx, Warnings: res.Warnings, ImagePNG: res.PNG})
-	})
+		return previewResponse{OverflowPx: res.OverflowPx, Warnings: res.Warnings, ImagePNG: res.PNG}, nil
+	}))
 
 	mux.HandleFunc("GET "+APIPrefix+"/baselines", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.listBaselines())
 	})
 
-	mux.HandleFunc("PUT "+APIPrefix+"/baselines/{name}", func(w http.ResponseWriter, r *http.Request) {
-		var in saveBaselineInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
+	mux.HandleFunc("PUT "+APIPrefix+"/baselines/{name}", withBody(func(r *http.Request, in saveBaselineInput) (saveBaselineResponse, error) {
 		in.Name = r.PathValue("name")
 		res, err := c.saveBaseline(in)
 		if err != nil {
-			writeError(w, err)
-			return
+			return saveBaselineResponse{}, err
 		}
-		writeJSON(w, http.StatusOK, saveBaselineResponse{Baseline: res.Baseline, Warnings: res.Warnings, ImagePNG: res.PNG})
-	})
+		return saveBaselineResponse{Baseline: res.Baseline, Warnings: res.Warnings, ImagePNG: res.PNG}, nil
+	}))
 
-	mux.HandleFunc("DELETE "+APIPrefix+"/baselines/{name}", func(w http.ResponseWriter, r *http.Request) {
-		res, err := c.deleteBaseline(baselineNameInput{Name: r.PathValue("name")})
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
+	mux.HandleFunc("DELETE "+APIPrefix+"/baselines/{name}", handle(func(r *http.Request) (baselineList, error) {
+		return c.deleteBaseline(baselineNameInput{Name: r.PathValue("name")})
+	}))
 
-	mux.HandleFunc("POST "+APIPrefix+"/baselines/{name}/activate", func(w http.ResponseWriter, r *http.Request) {
-		res, err := c.activateBaseline(baselineNameInput{Name: r.PathValue("name")})
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
-	})
+	mux.HandleFunc("POST "+APIPrefix+"/baselines/{name}/activate", handle(func(r *http.Request) (pushResponse, error) {
+		return pushed(c.activateBaseline(baselineNameInput{Name: r.PathValue("name")}))
+	}))
 
 	mux.HandleFunc("GET "+APIPrefix+"/settings", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.getSettings())
 	})
 
-	mux.HandleFunc("PATCH "+APIPrefix+"/settings", func(w http.ResponseWriter, r *http.Request) {
-		var in settingsInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
-		res, err := c.setSettings(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
+	mux.HandleFunc("PATCH "+APIPrefix+"/settings", withBody(func(_ *http.Request, in settingsInput) (settingsView, error) {
+		return c.setSettings(in)
+	}))
 
 	mux.HandleFunc("GET "+APIPrefix+"/schedule", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.getSchedule())
 	})
 
-	mux.HandleFunc("PUT "+APIPrefix+"/schedule", func(w http.ResponseWriter, r *http.Request) {
-		var in scheduleInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
-		res, err := c.setSchedule(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
+	mux.HandleFunc("PUT "+APIPrefix+"/schedule", withBody(func(_ *http.Request, in scheduleInput) (scheduleView, error) {
+		return c.setSchedule(in)
+	}))
 
 	mux.HandleFunc("GET "+APIPrefix+"/status", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.status())
@@ -168,15 +100,54 @@ func mountREST(mux *http.ServeMux, c *core) {
 	})
 }
 
-// decodeOptional decodes a JSON body into v if there is one. On a malformed
-// body it writes a 400 and returns false.
-func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+// handle adapts a core operation to a REST handler: it writes op's result
+// as a 200 JSON body, or its error via writeError.
+func handle[Out any](op func(r *http.Request) (Out, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		out, err := op(r)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// withBody is handle for operations taking an optional JSON body.
+func withBody[In, Out any](op func(r *http.Request, in In) (Out, error)) http.HandlerFunc {
+	return handle(func(r *http.Request) (Out, error) {
+		var in In
+		if err := decodeOptional(r, &in); err != nil {
+			var zero Out
+			return zero, err
+		}
+		return op(r, in)
+	})
+}
+
+// pushed converts a push result to its REST response.
+func pushed(res *shown, err error) (pushResponse, error) {
+	if err != nil {
+		return pushResponse{}, err
+	}
+	return pushResponse{Status: res.Status, ImagePNG: res.PNG}, nil
+}
+
+// decodeBody decodes a required JSON body into v.
+func decodeBody(r *http.Request, v any) error {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		return &argError{"invalid JSON body: " + err.Error()}
+	}
+	return nil
+}
+
+// decodeOptional decodes a JSON body into v if there is one.
+func decodeOptional(r *http.Request, v any) error {
 	err := json.NewDecoder(r.Body).Decode(v)
 	if err == nil || errors.Is(err, io.EOF) {
-		return true
+		return nil
 	}
-	writeError(w, &argError{"invalid JSON body: " + err.Error()})
-	return false
+	return &argError{"invalid JSON body: " + err.Error()}
 }
 
 // pushResponse is returned by successful pushes. ImagePNG is base64 in JSON.

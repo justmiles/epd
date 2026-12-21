@@ -139,35 +139,16 @@ func mountProviderREST(mux *http.ServeMux, c *core) {
 	mux.HandleFunc("GET "+APIPrefix+"/providers", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.listProviders())
 	})
-	mux.HandleFunc("PUT "+APIPrefix+"/providers/{name}", func(w http.ResponseWriter, r *http.Request) {
-		var in providers.SetInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
+	mux.HandleFunc("PUT "+APIPrefix+"/providers/{name}", withBody(func(r *http.Request, in providers.SetInput) (providers.Summary, error) {
 		in.Name = r.PathValue("name")
-		res, err := c.setProvider(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
-	mux.HandleFunc("DELETE "+APIPrefix+"/providers/{name}", func(w http.ResponseWriter, r *http.Request) {
-		res, err := c.deleteProvider(r.PathValue("name"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
-	mux.HandleFunc("GET "+APIPrefix+"/providers/{name}/data", func(w http.ResponseWriter, r *http.Request) {
-		res, err := c.getProviderData(r.PathValue("name"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
+		return c.setProvider(in)
+	}))
+	mux.HandleFunc("DELETE "+APIPrefix+"/providers/{name}", handle(func(r *http.Request) (providerList, error) {
+		return c.deleteProvider(r.PathValue("name"))
+	}))
+	mux.HandleFunc("GET "+APIPrefix+"/providers/{name}/data", handle(func(r *http.Request) (providerData, error) {
+		return c.getProviderData(r.PathValue("name"))
+	}))
 }
 
 // --- MCP ---

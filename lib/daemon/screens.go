@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -46,25 +45,12 @@ const (
 // parseTTL accepts a TTL as a number of seconds or a Go duration string
 // ("90s", "15m", "2h"). nil or "" means no TTL (stay until replaced).
 func parseTTL(v any) (time.Duration, error) {
-	var d time.Duration
-	switch t := v.(type) {
-	case nil:
+	if s, ok := v.(string); v == nil || ok && strings.TrimSpace(s) == "" {
 		return 0, nil
-	case string:
-		if strings.TrimSpace(t) == "" {
-			return 0, nil
-		}
-		var err error
-		if d, err = time.ParseDuration(strings.TrimSpace(t)); err != nil {
-			return 0, &argError{fmt.Sprintf("ttl %q: want seconds or a duration like \"90s\", \"15m\", \"2h\"", t)}
-		}
-	case float64:
-		if t > math.MaxInt64/float64(time.Second) {
-			return 0, &argError{"ttl is too large"}
-		}
-		d = time.Duration(t * float64(time.Second))
-	default:
-		return 0, &argError{fmt.Sprintf("ttl: want seconds or a duration string, got %T", v)}
+	}
+	d, err := parseDuration("ttl", v)
+	if err != nil {
+		return 0, err
 	}
 	if d <= 0 {
 		return 0, &argError{"ttl must be positive (omit it to keep the screen until replaced)"}
