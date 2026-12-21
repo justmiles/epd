@@ -85,7 +85,17 @@ type status struct {
 	Baseline *baselineStatus `json:"baseline,omitempty"`
 	// Schedule is the schedule state; omitted when no schedule is set.
 	Schedule *scheduleStatus `json:"schedule,omitempty"`
-	Panel    panelInfo       `json:"panel"`
+	// ProviderErrors lists providers whose last fetch failed (redacted).
+	ProviderErrors []providerFetchError `json:"provider_errors,omitempty"`
+	Panel          panelInfo            `json:"panel"`
+}
+
+// providerFetchError is one provider's last failed fetch, as get_status
+// reports it. The error is redacted by the provider registry.
+type providerFetchError struct {
+	Name    string     `json:"name"`
+	Error   string     `json:"error"`
+	ErrorAt *time.Time `json:"error_at,omitempty"`
 }
 
 // showMarkdownInput is the show_markdown argument set.
@@ -185,6 +195,13 @@ func (c *core) statusLocked() status {
 		st.Baseline = &baselineStatus{Name: b.Active, RenderedAt: b.RenderedAt, Error: b.Error, ErrorAt: b.ErrorAt}
 	}
 	st.Schedule = c.scheduleStatusLocked()
+	// The registry never calls back into core, so taking its locks under
+	// c.mu is safe; List does not fetch.
+	for _, p := range c.providers.List() {
+		if p.Error != "" {
+			st.ProviderErrors = append(st.ProviderErrors, providerFetchError{Name: p.Name, Error: p.Error, ErrorAt: p.ErrorAt})
+		}
+	}
 	return st
 }
 

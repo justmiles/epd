@@ -38,7 +38,7 @@ func scheduleMCPTools(c *core) []mcpTool {
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithIdempotentHintAnnotation(true),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				var in scheduleInput
@@ -56,6 +56,7 @@ func scheduleMCPTools(c *core) []mcpTool {
 			tool: mcp.NewTool("get_schedule",
 				mcp.WithDescription("Use this to read the schedule (rules, default) and its state: current rule, next change, manual hold."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -69,6 +70,7 @@ func scheduleMCPTools(c *core) []mcpTool {
 						"render_interval (how often the active baseline re-renders), min_interval (minimum time between panel redraws) "+
 						"and refresh (partial_max_area, full_every, full_max_age: when updates use a partial refresh and when a full one clears ghosting)."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -98,7 +100,7 @@ func scheduleMCPTools(c *core) []mcpTool {
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithIdempotentHintAnnotation(true),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				var in settingsInput

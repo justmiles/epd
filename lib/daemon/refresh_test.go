@@ -98,6 +98,24 @@ func TestAPartialHintIsHonouredForALargeChange(t *testing.T) {
 	}
 }
 
+func TestAPartialHintBecomesFullWhenGhostingIsDueToBeCleared(t *testing.T) {
+	h := daemontest.New(t, daemontest.WithRefreshTuning(daemon.RefreshTuning{FullEvery: 2, FullMaxAge: time.Hour}))
+	push(t, h, map[string]any{"template": "# Build 40"})
+	for i, want := range []panel.RefreshMode{panel.Partial, panel.Partial, panel.Full, panel.Partial} {
+		h.Clock.Advance(gap)
+		push(t, h, map[string]any{"template": "# Build " + string(rune('1'+i)), "refresh": "partial"})
+		if w := lastWrite(t, h); w.Mode != want {
+			t.Fatalf("partial-hinted update %d: refresh mode = %v, want %v (full after FullEvery=2 partials)", i+1, w.Mode, want)
+		}
+	}
+
+	h.Clock.Advance(time.Hour)
+	push(t, h, map[string]any{"template": "# Build 9", "refresh": "partial"})
+	if w := lastWrite(t, h); w.Mode != panel.Full {
+		t.Fatalf("refresh mode = %v, want full for a partial hint once the last full is FullMaxAge old", w.Mode)
+	}
+}
+
 func TestAFullHintSurvivesCoalescing(t *testing.T) {
 	h := daemontest.New(t)
 	push(t, h, map[string]any{"template": "# Build 41"})

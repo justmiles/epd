@@ -59,7 +59,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 				refreshParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				tmpl, err := req.RequireString("template")
@@ -147,6 +147,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					"Use this to find a screen shown earlier, e.g. to put it back with reshow. "+
 						"Lists the last %d rendered screens, newest first, with id, kind, source, title and time.", historySize)),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -181,9 +182,11 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			tool: mcp.NewTool("get_status",
 				mcp.WithDescription(
 					"Use this before changing the display, to learn what is showing (kind none|push|clear, title, source, pushed_at, expires_at, history_id) "+
-						"the active baseline, the schedule state (current rule, next change, manual hold) "+
+						"the active baseline and its last render error, the schedule state (current rule, next change, manual hold, last switch error), "+
+						"recent provider fetch errors (provider_errors: name, redacted error, time) "+
 						"and the panel's width and height in pixels. Size content from these dimensions rather than assuming them."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -196,6 +199,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					"Use this to see exactly what the user sees: returns the frame currently on the e-paper panel as a PNG. "+
 						"Check it before replacing content, or after show_markdown to verify layout."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -226,7 +230,8 @@ func refreshParam() mcp.ToolOption {
 		mcp.Description(
 			"How to redraw the e-paper panel. Omit it (auto) in almost all cases: small changes update quietly in place, "+
 				"large ones redraw the whole screen with a brief flash. Use full for important content that must be unmistakable; "+
-				"partial forces a quiet in-place update even for a large change (may leave faint ghosting)."))
+				"partial asks for a quiet in-place update even for a large change (may leave faint ghosting); "+
+				"it still becomes a full redraw when one is due to clear accumulated ghosting."))
 }
 
 // mcpError maps core errors to MCP results. Argument errors are protocol

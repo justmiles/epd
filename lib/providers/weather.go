@@ -74,19 +74,47 @@ type WeatherDay struct {
 	PrecipProbability float64 `json:"precip_probability"` // percent
 }
 
+// unitSystem is the weather config's units: metric or imperial.
+type unitSystem string
+
+const (
+	unitsMetric   unitSystem = "metric"
+	unitsImperial unitSystem = "imperial"
+)
+
+// labels names the units of the numeric weather fields.
+func (u unitSystem) labels() WeatherUnits {
+	if u == unitsImperial {
+		return WeatherUnits{Temperature: "°F", WindSpeed: "mph"}
+	}
+	return WeatherUnits{Temperature: "°C", WindSpeed: "m/s"}
+}
+
+// weatherFetch fetches from one backend. The result is completed
+// (backend, units, daily) by weatherProvider.Fetch.
+type weatherFetch func(p *weatherProvider, ctx context.Context, env Env) (*Weather, error)
+
+// weatherBackends is the single place backends are dispatched; newWeather
+// rejects any backend not listed here.
+var weatherBackends = map[string]weatherFetch{
+	backendOpenMeteo: (*weatherProvider).fetchOpenMeteo,
+	backendOWM:       (*weatherProvider).fetchOWM,
+}
+
 type weatherConfig struct {
-	Location string   `json:"location"`
-	Country  string   `json:"country"`
-	Units    string   `json:"units"`
-	Language string   `json:"language"`
-	Backend  string   `json:"backend"`
-	Days     int      `json:"days"`
-	CacheTTL duration `json:"cache_ttl"`
+	Location string     `json:"location"`
+	Country  string     `json:"country"`
+	Units    unitSystem `json:"units"`
+	Language string     `json:"language"`
+	Backend  string     `json:"backend"`
+	Days     int        `json:"days"`
+	CacheTTL duration   `json:"cache_ttl"`
 }
 
 type weatherProvider struct {
-	cfg weatherConfig
-	ttl time.Duration
+	cfg   weatherConfig
+	ttl   time.Duration
+	fetch weatherFetch // weatherBackends[cfg.Backend]
 
 	mu  sync.Mutex
 	geo *place // Open-Meteo geocoding result, resolved once
@@ -109,16 +137,16 @@ func newWeather(raw json.RawMessage) (Provider, error) {
 	}
 	switch cfg.Units {
 	case "":
-		cfg.Units = "metric"
-	case "metric", "imperial":
+		cfg.Units = unitsMetric
+	case unitsMetric, unitsImperial:
 	default:
-		return nil, fmt.Errorf("units %q: want metric or imperial", cfg.Units)
+		return nil, fmt.Errorf("units %q: want %s or %s", cfg.Units, unitsMetric, unitsImperial)
 	}
-	switch cfg.Backend {
-	case "":
+	if cfg.Backend == "" {
 		cfg.Backend = backendOpenMeteo
-	case backendOpenMeteo, backendOWM:
-	default:
+	}
+	fetch, ok := weatherBackends[cfg.Backend]
+	if !ok {
 		return nil, fmt.Errorf("backend %q: want %s or %s", cfg.Backend, backendOpenMeteo, backendOWM)
 	}
 	if cfg.Language == "" {
@@ -134,7 +162,7 @@ func newWeather(raw json.RawMessage) (Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &weatherProvider{cfg: cfg, ttl: ttl}, nil
+	return &weatherProvider{cfg: cfg, ttl: ttl, fetch: fetch}, nil
 }
 
 func (p *weatherProvider) TTL() time.Duration { return p.ttl }
@@ -143,24 +171,12 @@ func (p *weatherProvider) TTL() time.Duration { return p.ttl }
 func (p *weatherProvider) InlineFlags() bool { return true }
 
 func (p *weatherProvider) Fetch(ctx context.Context, env Env) (any, error) {
-	var (
-		w   *Weather
-		err error
-	)
-	switch p.cfg.Backend {
-	case backendOWM:
-		w, err = p.fetchOWM(ctx, env)
-	default:
-		w, err = p.fetchOpenMeteo(ctx, env)
-	}
+	w, err := p.fetch(p, ctx, env)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", p.cfg.Backend, err)
 	}
 	w.Backend = p.cfg.Backend
-	w.Units = WeatherUnits{Temperature: "°C", WindSpeed: "m/s"}
-	if p.cfg.Units == "imperial" {
-		w.Units = WeatherUnits{Temperature: "°F", WindSpeed: "mph"}
-	}
+	w.Units = p.cfg.Units.labels()
 	if w.Daily == nil {
 		w.Daily = []WeatherDay{}
 	}

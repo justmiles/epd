@@ -2,6 +2,7 @@ package mdpng
 
 import (
 	"fmt"
+	"image"
 	"strconv"
 	"strings"
 
@@ -25,6 +26,9 @@ import (
 // Content before the first ":::col" belongs to the first column. A line
 // starting with ":::" inside a fenced code block in a column still ends the
 // column (known limitation).
+//
+// ":::col invert" draws that column white on black, and the black runs from
+// the top of the block to the bottom of the page (a solid side panel).
 
 // KindColumns and KindColumn identify the columns block nodes.
 var (
@@ -47,13 +51,18 @@ func (n *Columns) Dump(src []byte, level int) {
 }
 
 // Column is one column of a Columns block.
-type Column struct{ ast.BaseBlock }
+type Column struct {
+	ast.BaseBlock
+	Invert bool // ":::col invert"
+}
 
 // Kind implements ast.Node.
 func (n *Column) Kind() ast.NodeKind { return KindColumn }
 
 // Dump implements ast.Node.
-func (n *Column) Dump(src []byte, level int) { ast.DumpHelper(n, src, level, nil, nil) }
+func (n *Column) Dump(src []byte, level int) {
+	ast.DumpHelper(n, src, level, map[string]string{"Invert": fmt.Sprint(n.Invert)}, nil)
+}
 
 // fenceLine reports whether the next line is a ":::" fence and returns
 // what follows the colons.
@@ -114,11 +123,19 @@ func (columnParser) Trigger() []byte { return []byte{':'} }
 
 func (columnParser) Open(parent ast.Node, reader text.Reader, _ parser.Context) (ast.Node, parser.State) {
 	rest, ok := fenceLine(reader)
-	if !ok || rest != "col" || parent.Kind() != KindColumns {
+	if !ok || parent.Kind() != KindColumns {
+		return nil, parser.NoChildren
+	}
+	col := &Column{}
+	switch strings.Join(strings.Fields(rest), " ") {
+	case "col":
+	case "col invert":
+		col.Invert = true
+	default:
 		return nil, parser.NoChildren
 	}
 	consumeLine(reader)
-	return &Column{}, parser.HasChildren
+	return col, parser.HasChildren
 }
 
 func (columnParser) Continue(_ ast.Node, reader text.Reader, _ parser.Context) parser.State {
@@ -195,6 +212,10 @@ func (r *renderer) renderColumns(n *Columns, dc *gg.Context, contentWidth float6
 		r.left, r.top, r.y = x, startY, startY
 		r.listDepth, r.blockquote, r.listIndex = 0, 0, nil
 		r.walkNode(col, dc, w, measureOnly)
+		if c, ok := col.(*Column); ok && c.Invert && !measureOnly {
+			// Inverted once the page is drawn, down to its bottom (render).
+			r.inverted = append(r.inverted, image.Rect(int(x), int(startY), int(x+w+0.5), 0))
+		}
 		bottom = max(bottom, r.y)
 		x += w + columnGutter
 	}
@@ -202,4 +223,23 @@ func (r *renderer) renderColumns(n *Columns, dc *gg.Context, contentWidth float6
 	r.listDepth, r.blockquote, r.listIndex = listDepth, blockquote, listIndex
 	r.y = bottom
 	r.loadFont(dc, false, false)
+}
+
+// invertAreas inverts the colours of every ":::col invert" area, from the
+// top of its block to the bottom of the page.
+func (r *renderer) invertAreas(dc *gg.Context, pageHeight int) {
+	img, ok := dc.Image().(*image.RGBA)
+	if !ok {
+		return
+	}
+	for _, a := range r.inverted {
+		a.Max.Y = pageHeight
+		a = a.Intersect(img.Bounds())
+		for y := a.Min.Y; y < a.Max.Y; y++ {
+			row := img.Pix[img.PixOffset(a.Min.X, y):img.PixOffset(a.Max.X, y)]
+			for i := 0; i < len(row); i += 4 {
+				row[i], row[i+1], row[i+2] = 255-row[i], 255-row[i+1], 255-row[i+2]
+			}
+		}
+	}
 }

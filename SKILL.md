@@ -25,10 +25,13 @@ Ask `get_status` for the real panel size before assuming 800x480.
   re-rendered every `render_interval` (default 15m). A failed re-render keeps
   the last good screen and shows a small "!" in the corner; `get_status`
   reports the error.
-- **Provider**: named live data for templates (`weather`, `http_json`).
+- **Provider**: named live data for templates (`weather`, `http_json`). A
+  failed fetch shows in `get_status` `provider_errors` (redacted).
 - **Schedule**: rules mapping days and time windows to baselines.
 - The panel is redrawn at most every `min_interval` (default 30s); bursts
-  collapse to the newest. `refresh`: `auto` (default), `partial`, `full`.
+  collapse to the newest. `refresh`: `auto` (default), `partial`, `full`;
+  `partial` still becomes a full redraw when one is due to clear ghosting
+  (after `full_every` partials or `full_max_age`).
 
 ## Operations
 
@@ -90,6 +93,8 @@ tables, task lists, bold/italic/strikethrough, inline code).
   instance name (`{{ .weather.temperature }}`). A failing provider keeps its
   last data and sets `{{ .providers.NAME.stale }}` / `.error`.
 - Columns: `:::columns 1fr 2fr`, `:::col` before each column, `:::` to close.
+  `:::col invert` draws that column white on black, solid down to the page
+  bottom (a side panel); put widgets in it without `invert=true`.
 - Images: `![alt](SRC){width=N}`. `SRC` is `icon:NAME`, `https://...`,
   `data:image/png;base64,...` or `widget:NAME?...`. Photos are dithered.
 - Icons: `clear-day clear-night partly-cloudy-day partly-cloudy-night cloudy

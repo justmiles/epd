@@ -83,7 +83,7 @@ func (r *renderer) face(s fontStyle, size float64) font.Face {
 	if r.faces == nil {
 		r.faces = map[faceKey]font.Face{}
 	}
-	f := truetype.NewFace(embeddedFont(s), &truetype.Options{Size: size})
+	f := truetype.NewFace(embeddedFont(s), &truetype.Options{Size: size, Hinting: font.HintingFull})
 	r.faces[k] = f
 	return f
 }

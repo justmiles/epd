@@ -92,7 +92,7 @@ func Markdown(src string, width, height int) (*Result, error) {
 // overflow. Problems with images in the content are *ImageError.
 func (r *Renderer) Markdown(src string, width, height int) (*Result, error) {
 	var buf bytes.Buffer
-	err := mdpng.Convert([]byte(src), &buf, mdpng.WithWidth(width), mdpng.WithImages(r.resolveImage))
+	err := mdpng.Convert([]byte(src), &buf, mdpng.WithWidth(width), mdpng.WithMinHeight(height), mdpng.WithImages(r.resolveImage))
 	if err != nil {
 		return nil, fmt.Errorf("render markdown: %w", err)
 	}

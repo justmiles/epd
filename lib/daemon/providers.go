@@ -139,35 +139,16 @@ func mountProviderREST(mux *http.ServeMux, c *core) {
 	mux.HandleFunc("GET "+APIPrefix+"/providers", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.listProviders())
 	})
-	mux.HandleFunc("PUT "+APIPrefix+"/providers/{name}", func(w http.ResponseWriter, r *http.Request) {
-		var in providers.SetInput
-		if !decodeOptional(w, r, &in) {
-			return
-		}
+	mux.HandleFunc("PUT "+APIPrefix+"/providers/{name}", withBody(func(r *http.Request, in providers.SetInput) (providers.Summary, error) {
 		in.Name = r.PathValue("name")
-		res, err := c.setProvider(in)
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
-	mux.HandleFunc("DELETE "+APIPrefix+"/providers/{name}", func(w http.ResponseWriter, r *http.Request) {
-		res, err := c.deleteProvider(r.PathValue("name"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
-	mux.HandleFunc("GET "+APIPrefix+"/providers/{name}/data", func(w http.ResponseWriter, r *http.Request) {
-		res, err := c.getProviderData(r.PathValue("name"))
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, res)
-	})
+		return c.setProvider(in)
+	}))
+	mux.HandleFunc("DELETE "+APIPrefix+"/providers/{name}", handle(func(r *http.Request) (providerList, error) {
+		return c.deleteProvider(r.PathValue("name"))
+	}))
+	mux.HandleFunc("GET "+APIPrefix+"/providers/{name}/data", handle(func(r *http.Request) (providerData, error) {
+		return c.getProviderData(r.PathValue("name"))
+	}))
 }
 
 // --- MCP ---
@@ -222,6 +203,7 @@ func providerMCPTools(c *core) []mcpTool {
 				mcp.WithDescription("Use this to see the configured provider instances (name, type, config, which secrets are set, "+
 					"last fetch time, stale/error) and the available provider types."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
 			),
 			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -235,6 +217,7 @@ func providerMCPTools(c *core) []mcpTool {
 					"Large data is truncated (truncated: true); templates still get all of it."),
 				nameParam("Provider instance name (see list_providers)."),
 				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -256,7 +239,7 @@ func providerMCPTools(c *core) []mcpTool {
 				nameParam("Provider instance name to delete."),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(true),
-				mcp.WithOpenWorldHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(true),
 			),
 			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 				name, err := req.RequireString("name")
