@@ -6,9 +6,10 @@ completed or archived), sorted by priority then due date, names truncated,
 priority as `^^` urgent, `^` high, `=` medium/unset, `v` low.
 
 - All projects (default): grouped by project, top 3 tasks each, at most 4
-  groups, tasks without a project last under "Other". Title "Tududi Tasks".
+  groups, tasks without a project last under "Other", 13 table rows at most
+  (`$maxRows`; 14 overflows the panel). Title "Tududi Tasks".
 - One project: set `$project` at the top of `template.md` to a project name
-  (case-insensitive substring) or numeric ID. Flat list of up to 15 tasks,
+  (case-insensitive substring) or numeric ID. Flat list of up to 13 tasks,
   titled with the project name.
 
 ![golden](../testdata/golden/tasks-weather-calendar.png)
