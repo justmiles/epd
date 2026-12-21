@@ -50,7 +50,8 @@ type config struct {
 	token         string
 	stateDir      string
 	clock         *clock.Fake
-	minInterval   time.Duration
+	minInterval    time.Duration
+	renderInterval time.Duration
 }
 
 // Option customises the harness.
@@ -72,6 +73,10 @@ func WithClock(c *clock.Fake) Option { return func(cfg *config) { cfg.clock = c 
 // daemon.DefaultMinInterval).
 func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInterval = d } }
 
+// WithRenderInterval sets how often the active baseline is re-rendered
+// (default daemon.DefaultRenderInterval).
+func WithRenderInterval(d time.Duration) Option { return func(c *config) { c.renderInterval = d } }
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -92,8 +97,9 @@ func New(t testing.TB, opts ...Option) *Harness {
 		Clock:       cfg.clock,
 		StateDir:    cfg.stateDir,
 		Token:       cfg.token,
-		MinInterval: cfg.minInterval,
-		SkipFsync:   true,
+		MinInterval:    cfg.minInterval,
+		RenderInterval: cfg.renderInterval,
+		SkipFsync:      true,
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)

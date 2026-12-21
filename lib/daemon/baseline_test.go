@@ -322,6 +322,18 @@ func TestReRenderTickWithChangedOutputUpdatesThePanel(t *testing.T) {
 	}
 }
 
+func TestRenderIntervalIsConfigurable(t *testing.T) {
+	h := daemontest.New(t, daemontest.WithRenderInterval(time.Minute), daemontest.WithMinInterval(time.Second))
+	mustSaveBaseline(t, h, "clock", `# {{ now.Format "15:04" }}`)
+	mustActivate(t, h, "clock")
+
+	h.Clock.Advance(time.Minute)
+
+	if !sameFrame(h.Panel.Last(), literalFrame(t, "# 15:05")) {
+		t.Fatal("baseline was not re-rendered after the configured interval")
+	}
+}
+
 func TestReRenderWhileAPushIsShowingDoesNotTouchThePanel(t *testing.T) {
 	h := daemontest.New(t)
 	mustSaveBaseline(t, h, "clock", `# {{ now.Format "15:04" }}`)
