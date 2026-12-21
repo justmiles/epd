@@ -41,6 +41,9 @@ type Options struct {
 	// MinInterval is the minimum time between panel writes; writes sooner
 	// than that are coalesced to the newest. Defaults to DefaultMinInterval.
 	MinInterval time.Duration
+	// Refresh tunes partial vs full refresh selection; zero fields take
+	// DefaultRefreshTuning.
+	Refresh RefreshTuning
 	// RenderInterval is how often the active baseline is re-rendered.
 	// Defaults to DefaultRenderInterval.
 	RenderInterval time.Duration
@@ -88,7 +91,7 @@ func New(opts Options) (*Server, error) {
 	if opts.Location == nil {
 		opts.Location = time.UTC
 	}
-	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.RenderInterval, opts.Location)
+	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.RenderInterval, opts.Location, opts.Refresh)
 	c.renderer = newRenderer(opts)
 	reg, err := providers.Open(opts.StateDir, providers.Options{
 		HTTPClient: opts.HTTPClient,

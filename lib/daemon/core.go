@@ -40,7 +40,7 @@ type core struct {
 	tick           clock.Timer
 }
 
-func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval, renderInterval time.Duration, loc *time.Location) *core {
+func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval, renderInterval time.Duration, loc *time.Location, tuning RefreshTuning) *core {
 	c := &core{
 		panel: p, clock: clk, store: st,
 		loc:            loc,
@@ -52,6 +52,7 @@ func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval, renderInter
 		panel:       p,
 		clock:       clk,
 		minInterval: minInterval,
+		tuning:      tuning.withDefaults(),
 		lock:        func() func() { c.mu.Lock(); return c.mu.Unlock },
 	}
 	return c
@@ -84,6 +85,8 @@ type showMarkdownInput struct {
 	Source   string `json:"source"`
 	// TTL is seconds (number) or a Go duration string; empty = no expiry.
 	TTL any `json:"ttl"`
+	// Refresh is auto (default), partial or full.
+	Refresh string `json:"refresh"`
 }
 
 // shown is the result of a successful push.
@@ -120,17 +123,22 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	if err != nil {
 		return nil, err
 	}
+	refresh, err := parseRefresh(in.Refresh)
+	if err != nil {
+		return nil, err
+	}
 	// Template syntax is rendered once, now: a push is a snapshot.
 	res, err := c.renderTemplate(in.Template)
 	if err != nil {
 		return nil, err
 	}
-	return c.push(res.Result, rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template}, ttl)
+	return c.push(res.Result, rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template}, ttl, refresh)
 }
 
-// push records a rendered screen in history and displays it as a push.
-// Every push tool (show_markdown, show_image) goes through here.
-func (c *core) push(res *render.Result, r rendered, ttl time.Duration) (*shown, error) {
+// push records a rendered screen in history and displays it as a push,
+// with the caller's refresh hint. Every push tool (show_markdown,
+// show_image) goes through here.
+func (c *core) push(res *render.Result, r rendered, ttl time.Duration, refresh refreshHint) (*shown, error) {
 	w, h := c.panel.Width(), c.panel.Height()
 	if res.OverflowPx > 0 {
 		return nil, &overflowError{OverflowPx: res.OverflowPx, Width: w, Height: h, Preview: res.Preview}
@@ -142,7 +150,7 @@ func (c *core) push(res *render.Result, r rendered, ttl time.Duration) (*shown, 
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.pushLocked(r, &screen{pushedAt: c.clock.Now(), frame: res.Frame}, ttl); err != nil {
+	if err := c.pushLocked(r, &screen{pushedAt: c.clock.Now(), frame: res.Frame, refresh: refresh}, ttl); err != nil {
 		return nil, err
 	}
 	return &shown{Status: c.statusLocked(), PNG: pngData}, nil

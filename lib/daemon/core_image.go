@@ -28,10 +28,16 @@ type showImageInput struct {
 	Source string `json:"source"`
 	// TTL is seconds (number) or a Go duration string; empty = no expiry.
 	TTL any `json:"ttl"`
+	// Refresh is auto (default), partial or full.
+	Refresh string `json:"refresh"`
 }
 
 func (c *core) showImage(ctx context.Context, in showImageInput) (*shown, error) {
 	ttl, err := parseTTL(in.TTL)
+	if err != nil {
+		return nil, err
+	}
+	refresh, err := parseRefresh(in.Refresh)
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +60,7 @@ func (c *core) showImage(ctx context.Context, in showImageInput) (*shown, error)
 		return nil, contentError(err)
 	}
 	// History keeps the URL (if any) for reference; reshow uses the frame.
-	return c.push(res, rendered{kind: contentImage, title: in.Title, source: in.Source, template: in.URL}, ttl)
+	return c.push(res, rendered{kind: contentImage, title: in.Title, source: in.Source, template: in.URL}, ttl, refresh)
 }
 
 // contentError turns problems with the pushed content (bad images) into
