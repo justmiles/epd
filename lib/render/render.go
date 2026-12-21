@@ -40,6 +40,7 @@ type Renderer struct {
 	schemes map[string]SchemeFunc
 	client  *http.Client
 	timeout time.Duration
+	cache   *fetchCache
 }
 
 // Option configures a Renderer.
@@ -66,10 +67,12 @@ func New(opts ...Option) *Renderer {
 	r := &Renderer{
 		client:  http.DefaultClient,
 		timeout: 10 * time.Second,
+		cache:   newFetchCache(),
 	}
 	r.schemes = map[string]SchemeFunc{
-		"icon": iconScheme,
-		"data": dataScheme,
+		"icon":  iconScheme,
+		"data":  dataScheme,
+		"https": r.httpsScheme,
 	}
 	for _, o := range opts {
 		o(r)
