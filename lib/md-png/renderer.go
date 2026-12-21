@@ -37,8 +37,9 @@ type renderer struct {
 	left, top  float64 // origin of the current layout box (moves inside columns)
 	lineHeight float64
 
-	images map[imageKey]image.Image // resolved images, shared by all passes
-	err    error                    // first image error; aborts the render
+	images   map[imageKey]image.Image // resolved images, shared by all passes
+	inverted []image.Rectangle        // ":::col invert" areas (Max.Y set to the page bottom when drawn)
+	err      error                    // first image error; aborts the render
 }
 
 func newRenderer(cfg *config, source []byte) *renderer {
@@ -69,6 +70,7 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 	} else if totalHeight < 100 {
 		totalHeight = 100
 	}
+	totalHeight = max(totalHeight, r.cfg.MinHeight)
 
 	// Draw pass.
 	r.left, r.top = float64(r.cfg.Padding), float64(r.cfg.Padding)
@@ -86,6 +88,7 @@ func (r *renderer) render(doc ast.Node, w io.Writer) error {
 
 	r.loadFont(dc, false, false)
 	r.walkNode(doc, dc, contentWidth, false)
+	r.invertAreas(dc, totalHeight)
 
 	return dc.EncodePNG(w)
 }

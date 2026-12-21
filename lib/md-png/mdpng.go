@@ -30,12 +30,13 @@ import (
 type Option func(*config)
 
 type config struct {
-	Width    int
-	Height   int // 0 means auto-size to content
-	Padding  int
-	FontSize float64
-	DarkMode bool
-	Images   ImageFunc // nil renders images as their alt text
+	Width     int
+	Height    int // 0 means auto-size to content
+	MinHeight int // auto-sized output is at least this tall (the page)
+	Padding   int
+	FontSize  float64
+	DarkMode  bool
+	Images    ImageFunc // nil renders images as their alt text
 }
 
 func defaultConfig() *config {
@@ -50,6 +51,13 @@ func defaultConfig() *config {
 // WithWidth sets the image width in pixels. Default: 800.
 func WithWidth(w int) Option {
 	return func(c *config) { c.Width = w }
+}
+
+// WithMinHeight makes auto-sized output at least h pixels tall, so it covers
+// the whole page (":::col invert" areas run to the bottom of it) while
+// taller content still grows the image. Default: 0.
+func WithMinHeight(h int) Option {
+	return func(c *config) { c.MinHeight = h }
 }
 
 // WithHeight sets the image height in pixels. Default: 0 (auto-size to content).

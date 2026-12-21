@@ -124,6 +124,43 @@ func TestTableHeaderTextIsRendered(t *testing.T) {
 	}
 }
 
+func TestAnInvertedColumnIsSolidBlackToThePageBottomWithWhiteContent(t *testing.T) {
+	r := render.New()
+	md := ":::columns 1fr 3fr\n:::col invert\n# Hi\n\nside text\n:::col\nmain\n:::\n"
+
+	res, err := r.Markdown(md, 800, 480)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.OverflowPx != 0 {
+		t.Fatalf("OverflowPx = %d: an inverted column must not make the page taller", res.OverflowPx)
+	}
+
+	// Column 1 is (800-16)/4 = 196px wide. Below its content and down to the
+	// last row it is solid black; its text is white (some white pixels in
+	// the top rows); the other column stays white.
+	f := res.Frame
+	for _, p := range []image.Point{{0, 0}, {195, 0}, {100, 200}, {0, 479}, {195, 479}} {
+		if !f.Black(p.X, p.Y) {
+			t.Fatalf("pixel %v in the inverted column is white, want black", p)
+		}
+	}
+	white := 0
+	for y := 0; y < 60; y++ {
+		for x := 0; x < 196; x++ {
+			if !f.Black(x, y) {
+				white++
+			}
+		}
+	}
+	if white < 20 {
+		t.Fatalf("%d white pixels in the inverted column's text area, want white text", white)
+	}
+	if ink := inkIn(f, image.Rect(212, 60, 800, 480)); !ink.Empty() {
+		t.Fatalf("ink %v below the other column's text, want white", ink)
+	}
+}
+
 func TestOverflowIsDetectedForTallImages(t *testing.T) {
 	r := render.New()
 	md := ":::columns\n:::col\n![tall](" + dataURI(gradientPNG(t, 20, 600)) + ")\n:::col\nside\n:::\n"
