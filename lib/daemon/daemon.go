@@ -38,6 +38,9 @@ type Options struct {
 	// MinInterval is the minimum time between panel writes; writes sooner
 	// than that are coalesced to the newest. Defaults to DefaultMinInterval.
 	MinInterval time.Duration
+	// SkipFsync skips fsync on state writes. Writes stay atomic against a
+	// process crash but not a power cut. For tests only.
+	SkipFsync bool
 }
 
 // Server is the display server.
@@ -63,7 +66,15 @@ func New(opts Options) (*Server, error) {
 	if opts.MinInterval <= 0 {
 		opts.MinInterval = DefaultMinInterval
 	}
-	c := newCore(opts.Panel, opts.Clock, opts.MinInterval)
+	st, err := openStore(opts.StateDir, opts.Panel.Width(), opts.Panel.Height(), opts.SkipFsync)
+	if err != nil {
+		return nil, fmt.Errorf("daemon: state dir: %w", err)
+	}
+	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval)
+	if err := c.restore(); err != nil {
+		// Start anyway: a server that cannot restore is still useful.
+		logf("%v", err)
+	}
 
 	mux := http.NewServeMux()
 	mountREST(mux, c)
@@ -74,3 +85,8 @@ func New(opts Options) (*Server, error) {
 
 // Handler serves REST under APIPrefix and MCP at MCPPath.
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// Close stops the server's timers (TTL expiry, deferred panel writes).
+// Persisted state is untouched; a new server on the same state directory
+// picks up where this one left off.
+func (s *Server) Close() { s.core.close() }

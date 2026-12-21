@@ -23,10 +23,12 @@ type core struct {
 	current *screen    // nil = the baseline slot (see screens.go)
 	expiry  clock.Timer
 	writer  *panelWriter
+	store   *store
+	closed  bool
 }
 
-func newCore(p panel.Panel, clk clock.Clock, minInterval time.Duration) *core {
-	c := &core{panel: p, clock: clk}
+func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval time.Duration) *core {
+	c := &core{panel: p, clock: clk, store: st}
 	c.writer = &panelWriter{
 		panel:       p,
 		clock:       clk,

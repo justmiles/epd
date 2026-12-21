@@ -93,10 +93,12 @@ func New(t testing.TB, opts ...Option) *Harness {
 		StateDir:    cfg.stateDir,
 		Token:       cfg.token,
 		MinInterval: cfg.minInterval,
+		SkipFsync:   true,
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
+	t.Cleanup(srv.Close)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 

@@ -28,6 +28,7 @@ type screen struct {
 	pushedAt  time.Time
 	expiresAt *time.Time
 	frame     *panel.Frame
+	frameID   string // id of frame in the store
 }
 
 // Screen kinds reported by get_status.
@@ -71,14 +72,26 @@ func (c *core) baselineFrame() *panel.Frame {
 	return panel.NewFrame(c.panel.Width(), c.panel.Height())
 }
 
-// show makes s the current screen, expiring after ttl (0 = never).
-// Caller holds c.mu.
+// showLocked makes s the current screen, expiring ttl after s.pushedAt
+// (0 = never). This is the one path every push-like operation (markdown,
+// image, reshow, clear) takes: it persists the screen, arms the TTL and
+// queues the frame for the panel. Caller holds c.mu.
 func (c *core) showLocked(s *screen, ttl time.Duration) error {
 	if ttl > 0 {
 		at := s.pushedAt.Add(ttl)
 		s.expiresAt = &at
 	}
+	id, err := c.store.putFrame(s.frame)
+	if err != nil {
+		return fmt.Errorf("store frame: %w", err)
+	}
+	s.frameID = id
+	prev := c.current
 	c.current = s
+	if err := c.persistLocked(); err != nil {
+		c.current = prev
+		return fmt.Errorf("persist screen: %w", err)
+	}
 	c.armExpiryLocked()
 	return c.writePanelLocked(s.frame)
 }
@@ -90,7 +103,7 @@ func (c *core) armExpiryLocked() {
 		c.expiry = nil
 	}
 	s := c.current
-	if s == nil || s.expiresAt == nil {
+	if c.closed || s == nil || s.expiresAt == nil {
 		return
 	}
 	c.expiry = c.clock.AfterFunc(s.expiresAt.Sub(c.clock.Now()), func() { c.expire(s) })
@@ -100,13 +113,21 @@ func (c *core) armExpiryLocked() {
 func (c *core) expire(s *screen) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.current != s {
+	if c.closed || c.current != s {
 		return
 	}
-	c.current = nil
 	c.expiry = nil
+	c.showBaselineLocked()
+}
+
+// showBaselineLocked switches to the baseline slot. Caller holds c.mu.
+func (c *core) showBaselineLocked() {
+	c.current = nil
+	if err := c.persistLocked(); err != nil {
+		logf("persist screen: %v", err)
+	}
 	if err := c.writePanelLocked(c.baselineFrame()); err != nil {
-		logf("expire: %v", err)
+		logf("show baseline: %v", err)
 	}
 }
 
@@ -129,4 +150,76 @@ func (c *core) clear(in clearInput) (status, error) {
 }
 
 // writePanelLocked hands f to the serialized panel queue.
-func (c *core) writePanelLocked(f *panel.Frame) error { return c.writer.write(f) }
+func (c *core) writePanelLocked(f *panel.Frame) error {
+	if c.closed {
+		return nil
+	}
+	return c.writer.write(f)
+}
+
+// screenRecord is the persisted form of the current screen (screen.json).
+// Kind "none" (or a missing file) is the baseline slot.
+type screenRecord struct {
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	PushedAt  time.Time  `json:"pushed_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	Frame     string     `json:"frame,omitempty"`
+}
+
+// persistLocked writes the current screen and drops unreferenced frames.
+// Caller holds c.mu.
+func (c *core) persistLocked() error {
+	rec := screenRecord{Kind: kindNone}
+	keep := map[string]bool{}
+	if s := c.current; s != nil {
+		rec = screenRecord{Kind: s.kind, Title: s.title, Source: s.source,
+			PushedAt: s.pushedAt, ExpiresAt: s.expiresAt, Frame: s.frameID}
+		keep[s.frameID] = true
+	}
+	if err := c.store.writeJSON(screenFile, rec); err != nil {
+		return err
+	}
+	if err := c.store.gcFrames(keep); err != nil {
+		logf("gc frames: %v", err)
+	}
+	return nil
+}
+
+// restore redisplays the persisted screen without re-rendering it. A push
+// whose TTL passed while the server was down gives way to the baseline
+// slot. With nothing persisted the panel is left untouched.
+func (c *core) restore() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var rec screenRecord
+	ok, err := c.store.readJSON(screenFile, &rec)
+	if err != nil || !ok {
+		return err
+	}
+	if rec.Kind == kindNone || (rec.ExpiresAt != nil && !c.clock.Now().Before(*rec.ExpiresAt)) {
+		c.showBaselineLocked()
+		return nil
+	}
+	f, err := c.store.frame(rec.Frame)
+	if err != nil {
+		c.showBaselineLocked()
+		return fmt.Errorf("restore screen: %w", err)
+	}
+	c.current = &screen{kind: rec.Kind, title: rec.Title, source: rec.Source,
+		pushedAt: rec.PushedAt, expiresAt: rec.ExpiresAt, frame: f, frameID: rec.Frame}
+	c.armExpiryLocked()
+	return c.writePanelLocked(f)
+}
+
+// close stops all timers; nothing reaches the panel afterwards.
+func (c *core) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	if c.expiry != nil {
+		c.expiry.Stop()
+	}
+	c.writer.stop()
+}

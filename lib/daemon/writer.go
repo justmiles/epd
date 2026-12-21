@@ -40,6 +40,15 @@ func (w *panelWriter) write(f *panel.Frame) error {
 	return w.flush()
 }
 
+// stop cancels a scheduled flush, dropping any pending frame.
+func (w *panelWriter) stop() {
+	if w.timer != nil {
+		w.timer.Stop()
+		w.timer = nil
+	}
+	w.pending = nil
+}
+
 func (w *panelWriter) flushFromTimer() {
 	defer w.lock()()
 	w.timer = nil
