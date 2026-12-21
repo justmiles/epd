@@ -13,7 +13,7 @@ import (
 )
 
 const serverInstructions = `epd drives a %[1]dx%[2]d black-and-white e-paper display on the user's desk.
-Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. Use get_display to see exactly what the user sees.
+Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. Give temporary content a ttl so it disappears on its own; without one a screen stays until replaced. The panel is redrawn at most every %[3]s: rapid pushes are coalesced to the newest, so get_display may briefly lag a push. Use get_display to see exactly what the user sees, and list_history + reshow to bring back an earlier screen.
 Screens are tiny: keep content short (a heading, a few bullets or a small table). The Markdown owns the whole screen: no header, footer, date or margins are added.`
 
 // newMCPHandler registers one MCP tool per core operation. To add a tool:
@@ -23,7 +23,7 @@ func newMCPHandler(c *core) http.Handler {
 	w, h := c.panel.Width(), c.panel.Height()
 	s := server.NewMCPServer("epd", "2",
 		server.WithToolCapabilities(false),
-		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h)),
+		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h, c.writer.minInterval)),
 	)
 	for _, t := range mcpTools(c, w, h) {
 		s.AddTool(t.tool, t.handler)
@@ -52,6 +52,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					mcp.Description("GitHub Flavored Markdown for the whole screen. Keep lists and tables short.")),
 				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
 				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
+				ttlParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(false),
@@ -65,6 +66,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					Template: tmpl,
 					Title:    req.GetString("title", ""),
 					Source:   req.GetString("source", ""),
+					TTL:      req.GetArguments()["ttl"],
 				})
 				if err != nil {
 					return mcpError(err)
@@ -86,6 +88,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 				mcp.WithBoolean("dither", mcp.Description("Dither to 1-bit (default true). False thresholds instead, crisper for line art.")),
 				mcp.WithString("title", mcp.Description("Short label for this screen, reported by get_status.")),
 				mcp.WithString("source", mcp.Description("Who is pushing (e.g. your agent or tool name), reported by get_status.")),
+				ttlParam(),
 				mcp.WithReadOnlyHintAnnotation(false),
 				mcp.WithDestructiveHintAnnotation(false),
 				mcp.WithOpenWorldHintAnnotation(true),
@@ -95,6 +98,7 @@ func mcpTools(c *core, w, h int) []mcpTool {
 					URL:    req.GetString("url", ""),
 					Title:  req.GetString("title", ""),
 					Source: req.GetString("source", ""),
+					TTL:    req.GetArguments()["ttl"],
 				}
 				dither := req.GetBool("dither", true)
 				in.Dither = &dither
@@ -113,9 +117,63 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			},
 		},
 		{
+			tool: mcp.NewTool("clear",
+				mcp.WithDescription(
+					"Use this only when the user asks to blank the display. Replaces whatever is showing with a white screen "+
+						"that stays until the next push. To put new content up, call show_markdown directly instead; it replaces the screen."),
+				mcp.WithString("source", mcp.Description("Who is clearing (e.g. your agent or tool name), reported by get_status.")),
+				mcp.WithReadOnlyHintAnnotation(false),
+				mcp.WithDestructiveHintAnnotation(true),
+				mcp.WithOpenWorldHintAnnotation(false),
+			),
+			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				st, err := c.clear(clearInput{Source: req.GetString("source", "")})
+				if err != nil {
+					return mcpError(err)
+				}
+				return mcpJSON(st)
+			},
+		},
+		{
+			tool: mcp.NewTool("list_history",
+				mcp.WithDescription(fmt.Sprintf(
+					"Use this to find a screen shown earlier, e.g. to put it back with reshow. "+
+						"Lists the last %d rendered screens, newest first, with id, kind, source, title and time.", historySize)),
+				mcp.WithReadOnlyHintAnnotation(true),
+				mcp.WithOpenWorldHintAnnotation(false),
+			),
+			handler: func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return mcpJSON(c.listHistory())
+			},
+		},
+		{
+			tool: mcp.NewTool("reshow",
+				mcp.WithDescription(
+					"Use this to put an earlier screen back exactly as it was, by its list_history id. "+
+						"Shows the stored image unchanged (nothing is re-rendered) and replaces whatever is showing. "+
+						"Returns the image."),
+				mcp.WithString("id", mcp.Required(), mcp.Description("History entry id from list_history.")),
+				ttlParam(),
+				mcp.WithReadOnlyHintAnnotation(false),
+				mcp.WithDestructiveHintAnnotation(false),
+				mcp.WithOpenWorldHintAnnotation(false),
+			),
+			handler: func(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				id, err := req.RequireString("id")
+				if err != nil {
+					return nil, fmt.Errorf("reshow: %w", err)
+				}
+				res, err := c.reshow(reshowInput{ID: id, TTL: req.GetArguments()["ttl"]})
+				if err != nil {
+					return mcpError(err)
+				}
+				return mcpWithImage(res.Status, res.PNG)
+			},
+		},
+		{
 			tool: mcp.NewTool("get_status",
 				mcp.WithDescription(
-					"Use this before changing the display, to learn what is showing (kind, title, source, pushed_at) "+
+					"Use this before changing the display, to learn what is showing (kind none|push|clear, title, source, pushed_at, expires_at, history_id) "+
 						"and the panel's width and height in pixels. Size content from these dimensions rather than assuming them."),
 				mcp.WithReadOnlyHintAnnotation(true),
 				mcp.WithOpenWorldHintAnnotation(false),
@@ -141,6 +199,14 @@ func mcpTools(c *core, w, h int) []mcpTool {
 			},
 		},
 	}
+}
+
+// ttlParam is the optional TTL argument shared by every tool that shows a
+// screen. Values are passed to core untouched (parseTTL validates them).
+func ttlParam() mcp.ToolOption {
+	return mcp.WithString("ttl", mcp.Description(
+		"Optional time to live, as a duration (\"90s\", \"15m\", \"2h\") or seconds. When it expires the display returns "+
+			"to its default screen, not to an earlier push. Omit it for content that should stay until replaced."))
 }
 
 // mcpError maps core errors to MCP results. Argument errors are protocol

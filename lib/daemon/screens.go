@@ -1,0 +1,239 @@
+package daemon
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/justmiles/epd/lib/panel"
+)
+
+// Screen manager: decides what is on the panel and why.
+//
+// The current screen is either a push (show_markdown, show_image, reshow), a
+// clear, or nil, which means "the baseline slot". The baseline slot is blank
+// until baselines exist; baselineFrame is the single place that decides what
+// it shows. A push may carry a TTL; when it expires the display returns to
+// the baseline slot, never to an earlier push.
+//
+// Every operation that changes the screen goes through show/clear/expire,
+// which update state, persist it and hand the frame to the panel writer.
+
+// screen is what is on the panel and why.
+type screen struct {
+	kind      string // kindPush or kindClear
+	title     string
+	source    string
+	pushedAt  time.Time
+	expiresAt *time.Time
+	frame     *panel.Frame
+	frameID   string // id of frame in the store
+	historyID string // history entry this screen shows, if any
+}
+
+// Screen kinds reported by get_status.
+const (
+	kindNone  = "none" // the baseline slot
+	kindPush  = "push"
+	kindClear = "clear"
+)
+
+// parseTTL accepts a TTL as a number of seconds or a Go duration string
+// ("90s", "15m", "2h"). nil or "" means no TTL (stay until replaced).
+func parseTTL(v any) (time.Duration, error) {
+	var d time.Duration
+	switch t := v.(type) {
+	case nil:
+		return 0, nil
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return 0, nil
+		}
+		var err error
+		if d, err = time.ParseDuration(strings.TrimSpace(t)); err != nil {
+			return 0, &argError{fmt.Sprintf("ttl %q: want seconds or a duration like \"90s\", \"15m\", \"2h\"", t)}
+		}
+	case float64:
+		if t > math.MaxInt64/float64(time.Second) {
+			return 0, &argError{"ttl is too large"}
+		}
+		d = time.Duration(t * float64(time.Second))
+	default:
+		return 0, &argError{fmt.Sprintf("ttl: want seconds or a duration string, got %T", v)}
+	}
+	if d <= 0 {
+		return 0, &argError{"ttl must be positive (omit it to keep the screen until replaced)"}
+	}
+	return d, nil
+}
+
+// baselineFrame is what the baseline slot shows. Caller holds c.mu.
+func (c *core) baselineFrame() *panel.Frame {
+	return panel.NewFrame(c.panel.Width(), c.panel.Height())
+}
+
+// showLocked makes s the current screen, expiring ttl after s.pushedAt
+// (0 = never). This is the one path every push-like operation (markdown,
+// image, reshow, clear) takes: it persists the screen, arms the TTL and
+// queues the frame for the panel. Caller holds c.mu.
+func (c *core) showLocked(s *screen, ttl time.Duration) error {
+	if ttl > 0 {
+		at := s.pushedAt.Add(ttl)
+		s.expiresAt = &at
+	}
+	id, err := c.store.putFrame(s.frame)
+	if err != nil {
+		return fmt.Errorf("store frame: %w", err)
+	}
+	s.frameID = id
+	prev := c.current
+	c.current = s
+	if err := c.persistLocked(); err != nil {
+		c.current = prev
+		return fmt.Errorf("persist screen: %w", err)
+	}
+	c.armExpiryLocked()
+	return c.writePanelLocked(s.frame)
+}
+
+// armExpiryLocked (re)schedules the TTL timer for the current screen.
+func (c *core) armExpiryLocked() {
+	if c.expiry != nil {
+		c.expiry.Stop()
+		c.expiry = nil
+	}
+	s := c.current
+	if c.closed || s == nil || s.expiresAt == nil {
+		return
+	}
+	c.expiry = c.clock.AfterFunc(s.expiresAt.Sub(c.clock.Now()), func() { c.expire(s) })
+}
+
+// expire returns to the baseline slot if s is still the current screen.
+func (c *core) expire(s *screen) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed || c.current != s {
+		return
+	}
+	c.expiry = nil
+	c.showBaselineLocked()
+}
+
+// showBaselineLocked switches to the baseline slot. Caller holds c.mu.
+func (c *core) showBaselineLocked() {
+	c.current = nil
+	if err := c.persistLocked(); err != nil {
+		logf("persist screen: %v", err)
+	}
+	if err := c.writePanelLocked(c.baselineFrame()); err != nil {
+		logf("show baseline: %v", err)
+	}
+}
+
+// clearInput is the clear argument set.
+type clearInput struct {
+	Source string `json:"source"`
+}
+
+// clear blanks the panel until something else is shown.
+func (c *core) clear(in clearInput) (status, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	err := c.showLocked(&screen{
+		kind:     kindClear,
+		source:   in.Source,
+		pushedAt: c.clock.Now(),
+		frame:    panel.NewFrame(c.panel.Width(), c.panel.Height()),
+	}, 0)
+	return c.statusLocked(), err
+}
+
+// writePanelLocked hands f to the serialized panel queue.
+func (c *core) writePanelLocked(f *panel.Frame) error {
+	if c.closed {
+		return nil
+	}
+	return c.writer.write(f)
+}
+
+// screenRecord is the persisted form of the current screen (screen.json).
+// Kind "none" (or a missing file) is the baseline slot.
+type screenRecord struct {
+	Kind      string     `json:"kind"`
+	Title     string     `json:"title,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	PushedAt  time.Time  `json:"pushed_at"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	HistoryID string     `json:"history_id,omitempty"`
+	Frame     string     `json:"frame,omitempty"`
+}
+
+// persistLocked writes the current screen and history, then drops unreferenced frames.
+// Caller holds c.mu.
+func (c *core) persistLocked() error {
+	rec := screenRecord{Kind: kindNone}
+	keep := map[string]bool{}
+	if s := c.current; s != nil {
+		rec = screenRecord{Kind: s.kind, Title: s.title, Source: s.source,
+			PushedAt: s.pushedAt, ExpiresAt: s.expiresAt, HistoryID: s.historyID, Frame: s.frameID}
+		keep[s.frameID] = true
+	}
+	for _, e := range c.history.Entries {
+		keep[e.Frame] = true
+	}
+	// History first: a crash between the two writes leaves a history that
+	// already lists the new screen, never a screen missing from history.
+	if err := c.store.writeJSON(historyFile, c.history); err != nil {
+		return err
+	}
+	if err := c.store.writeJSON(screenFile, rec); err != nil {
+		return err
+	}
+	if err := c.store.gcFrames(keep); err != nil {
+		logf("gc frames: %v", err)
+	}
+	return nil
+}
+
+// restore redisplays the persisted screen without re-rendering it. A push
+// whose TTL passed while the server was down gives way to the baseline
+// slot. With nothing persisted the panel is left untouched.
+func (c *core) restore() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := c.store.readJSON(historyFile, &c.history); err != nil {
+		logf("restore history: %v", err)
+		c.history = historyRecord{}
+	}
+	var rec screenRecord
+	ok, err := c.store.readJSON(screenFile, &rec)
+	if err != nil || !ok {
+		return err
+	}
+	if rec.Kind == kindNone || (rec.ExpiresAt != nil && !c.clock.Now().Before(*rec.ExpiresAt)) {
+		c.showBaselineLocked()
+		return nil
+	}
+	f, err := c.store.frame(rec.Frame)
+	if err != nil {
+		c.showBaselineLocked()
+		return fmt.Errorf("restore screen: %w", err)
+	}
+	c.current = &screen{kind: rec.Kind, title: rec.Title, source: rec.Source,
+		pushedAt: rec.PushedAt, expiresAt: rec.ExpiresAt, frame: f, frameID: rec.Frame, historyID: rec.HistoryID}
+	c.armExpiryLocked()
+	return c.writePanelLocked(f)
+}
+
+// close stops all timers; nothing reaches the panel afterwards.
+func (c *core) close() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+	if c.expiry != nil {
+		c.expiry.Stop()
+	}
+	c.writer.stop()
+}

@@ -26,9 +26,15 @@ type showImageInput struct {
 	Dither *bool  `json:"dither"`
 	Title  string `json:"title"`
 	Source string `json:"source"`
+	// TTL is seconds (number) or a Go duration string; empty = no expiry.
+	TTL any `json:"ttl"`
 }
 
 func (c *core) showImage(ctx context.Context, in showImageInput) (*shown, error) {
+	ttl, err := parseTTL(in.TTL)
+	if err != nil {
+		return nil, err
+	}
 	data := in.PNG
 	switch {
 	case len(in.PNG) > 0 && in.URL != "":
@@ -36,7 +42,6 @@ func (c *core) showImage(ctx context.Context, in showImageInput) (*shown, error)
 	case len(in.PNG) == 0 && in.URL == "":
 		return nil, &argError{"png (base64) or url is required"}
 	case in.URL != "":
-		var err error
 		if data, err = c.renderer.Fetch(ctx, in.URL); err != nil {
 			return nil, &argError{fmt.Sprintf("url %s: %v", in.URL, err)}
 		}
@@ -48,7 +53,8 @@ func (c *core) showImage(ctx context.Context, in showImageInput) (*shown, error)
 	if err != nil {
 		return nil, contentError(err)
 	}
-	return c.push(res, in.Title, in.Source)
+	// History keeps the URL (if any) for reference; reshow uses the frame.
+	return c.push(res, rendered{kind: contentImage, title: in.Title, source: in.Source, template: in.URL}, ttl)
 }
 
 // contentError turns problems with the pushed content (bad images) into

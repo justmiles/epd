@@ -51,6 +51,7 @@ type config struct {
 	stateDir      string
 	clock         *clock.Fake
 	httpClient    *http.Client
+	minInterval   time.Duration
 }
 
 // Option customises the harness.
@@ -72,6 +73,10 @@ func WithClock(c *clock.Fake) Option { return func(cfg *config) { cfg.clock = c 
 // (e.g. an httptest TLS server's Client() standing in for remote images).
 func WithHTTPClient(c *http.Client) Option { return func(cfg *config) { cfg.httpClient = c } }
 
+// WithMinInterval sets the minimum time between panel writes (default
+// daemon.DefaultMinInterval).
+func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInterval = d } }
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -88,15 +93,18 @@ func New(t testing.TB, opts ...Option) *Harness {
 	p := panel.NewFake(cfg.width, cfg.height)
 
 	srv, err := daemon.New(daemon.Options{
-		Panel:      p,
-		Clock:      cfg.clock,
-		StateDir:   cfg.stateDir,
-		Token:      cfg.token,
-		HTTPClient: cfg.httpClient,
+		Panel:       p,
+		Clock:       cfg.clock,
+		StateDir:    cfg.stateDir,
+		Token:       cfg.token,
+		HTTPClient:  cfg.httpClient,
+		MinInterval: cfg.minInterval,
+		SkipFsync:   true,
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
 	}
+	t.Cleanup(srv.Close)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 

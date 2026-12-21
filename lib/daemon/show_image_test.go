@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/justmiles/epd/lib/daemon/daemontest"
 	"github.com/justmiles/epd/lib/panel"
@@ -150,12 +151,40 @@ func TestMCPShowImageDisplaysBase64AndURL(t *testing.T) {
 		t.Fatal("show_image image differs from the panel frame")
 	}
 
+	h.Clock.Advance(time.Minute) // past the minimum interval between panel writes
 	res = daemontest.CallTool(t, c, "show_image", map[string]any{"url": ts.URL + "/chart.png", "dither": false})
 	if res.IsError {
 		t.Fatalf("show_image (url) failed: %+v", res.Content)
 	}
 	if n := len(h.Panel.Writes()); n != 2 {
 		t.Fatalf("panel received %d writes, want 2", n)
+	}
+}
+
+func TestShowImageHasTTLAndHistoryLikeShowMarkdown(t *testing.T) {
+	h := daemontest.New(t)
+
+	resp := h.REST(t, http.MethodPost, "/api/v1/screens/image", map[string]any{
+		"png": rampPNG(t, 100, 50), "title": "chart", "ttl": "60s",
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", resp.StatusCode, resp.Body)
+	}
+
+	var hist struct {
+		Entries []struct {
+			Kind  string `json:"kind"`
+			Title string `json:"title"`
+		} `json:"entries"`
+	}
+	h.REST(t, http.MethodGet, "/api/v1/history", nil).JSON(t, &hist)
+	if len(hist.Entries) != 1 || hist.Entries[0].Kind != "image" || hist.Entries[0].Title != "chart" {
+		t.Fatalf("history = %+v, want one image entry", hist.Entries)
+	}
+
+	h.Clock.Advance(60 * time.Second)
+	if !isBlank(h.Panel.Last()) || getStatus(t, h).Kind != "none" {
+		t.Fatal("image push did not expire back to the baseline slot after its TTL")
 	}
 }
 
