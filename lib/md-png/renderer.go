@@ -1065,7 +1065,7 @@ func (r *renderer) renderTableCell(dc *gg.Context, cell *east.TableCell, cellX, 
 }
 
 // collectRowCellNodes collects cell AST nodes and their plain text from a table row.
-func (r *renderer) collectRowCellNodes(row ast.Node)([]*east.TableCell, []string) {
+func (r *renderer) collectRowCellNodes(row ast.Node) ([]*east.TableCell, []string) {
 	var cells []*east.TableCell
 	var texts []string
 	for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
