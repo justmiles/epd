@@ -61,7 +61,7 @@ type owmForecast struct {
 }
 
 func (p *weatherProvider) owmQuery(key string) url.Values {
-	q := url.Values{"appid": {key}, "units": {p.cfg.Units}, "lang": {p.cfg.Language}}
+	q := url.Values{"appid": {key}, "units": {string(p.cfg.Units)}, "lang": {p.cfg.Language}}
 	loc := p.cfg.Location
 	country := strings.ToUpper(p.cfg.Country)
 	switch lat, lon, ok := coords(loc); {

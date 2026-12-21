@@ -86,7 +86,7 @@ func (p *weatherProvider) fetchOpenMeteo(ctx context.Context, env Env) (*Weather
 		"timezone":      {"auto"},
 		"forecast_days": {strconv.Itoa(p.cfg.Days)},
 	}
-	if p.cfg.Units == "imperial" {
+	if p.cfg.Units == unitsImperial {
 		q.Set("temperature_unit", "fahrenheit")
 		q.Set("wind_speed_unit", "mph")
 	} else {
