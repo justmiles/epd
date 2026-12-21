@@ -16,8 +16,9 @@ import (
 // takes a plain input struct and returns a plain result or one of the typed
 // errors below; adapters only translate.
 type core struct {
-	panel panel.Panel
-	clock clock.Clock
+	panel    panel.Panel
+	clock    clock.Clock
+	renderer *render.Renderer
 
 	mu      sync.Mutex // guards everything below
 	current *screen    // nil = the baseline slot (see screens.go)
@@ -118,11 +119,17 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 		return nil, err
 	}
 	// Template syntax is rendered once, now: a push is a snapshot.
-	w, h := c.panel.Width(), c.panel.Height()
 	res, err := c.renderTemplate(in.Template)
 	if err != nil {
 		return nil, err
 	}
+	return c.push(res.Result, rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template}, ttl)
+}
+
+// push records a rendered screen in history and displays it as a push.
+// Every push tool (show_markdown, show_image) goes through here.
+func (c *core) push(res *render.Result, r rendered, ttl time.Duration) (*shown, error) {
+	w, h := c.panel.Width(), c.panel.Height()
 	if res.OverflowPx > 0 {
 		return nil, &overflowError{OverflowPx: res.OverflowPx, Width: w, Height: h, Preview: res.Preview}
 	}
@@ -133,10 +140,7 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.pushLocked(
-		rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template},
-		&screen{pushedAt: c.clock.Now(), frame: res.Frame}, ttl,
-	); err != nil {
+	if err := c.pushLocked(r, &screen{pushedAt: c.clock.Now(), frame: res.Frame}, ttl); err != nil {
 		return nil, err
 	}
 	return &shown{Status: c.statusLocked(), PNG: pngData}, nil

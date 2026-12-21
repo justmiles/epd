@@ -36,8 +36,8 @@ type screen struct {
 const (
 	kindNone     = "none"     // the baseline slot, no baseline active
 	kindBaseline = "baseline" // the baseline slot showing the active baseline
-	kindPush  = "push"
-	kindClear = "clear"
+	kindPush     = "push"
+	kindClear    = "clear"
 )
 
 // parseTTL accepts a TTL as a number of seconds or a Go duration string

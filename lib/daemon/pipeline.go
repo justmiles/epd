@@ -65,9 +65,9 @@ func (c *core) renderTemplate(src string) (*renderOutput, error) {
 		return nil, &templateError{err}
 	}
 	w, h := c.panel.Width(), c.panel.Height()
-	res, err := render.Markdown(md, w, h)
+	res, err := c.renderer.Markdown(md, w, h)
 	if err != nil {
-		return nil, err
+		return nil, contentError(err)
 	}
 	out := &renderOutput{Result: res}
 	if strings.Contains(md, missingValue) {
