@@ -12,9 +12,9 @@ import (
 // Screen manager: decides what is on the panel and why.
 //
 // The current screen is either a push (show_markdown, show_image, reshow), a
-// clear, or nil, which means "the baseline slot". The baseline slot is blank
-// until baselines exist; baselineFrame is the single place that decides what
-// it shows. A push may carry a TTL; when it expires the display returns to
+// clear, or nil, which means "the baseline slot". baselineFrame (baseline.go)
+// is the single place that decides what the slot shows: the active
+// baseline's last good frame, or blank when none is active. A push may carry a TTL; when it expires the display returns to
 // the baseline slot, never to an earlier push.
 //
 // Every operation that changes the screen goes through show/clear/expire,
@@ -37,9 +37,10 @@ type screen struct {
 
 // Screen kinds reported by get_status.
 const (
-	kindNone  = "none" // the baseline slot
-	kindPush  = "push"
-	kindClear = "clear"
+	kindNone     = "none"     // the baseline slot, no baseline active
+	kindBaseline = "baseline" // the baseline slot showing the active baseline
+	kindPush     = "push"
+	kindClear    = "clear"
 )
 
 // parseTTL accepts a TTL as a number of seconds or a Go duration string
@@ -69,11 +70,6 @@ func parseTTL(v any) (time.Duration, error) {
 		return 0, &argError{"ttl must be positive (omit it to keep the screen until replaced)"}
 	}
 	return d, nil
-}
-
-// baselineFrame is what the baseline slot shows. Caller holds c.mu.
-func (c *core) baselineFrame() *panel.Frame {
-	return panel.NewFrame(c.panel.Width(), c.panel.Height())
 }
 
 // showLocked makes s the current screen, expiring ttl after s.pushedAt
@@ -186,6 +182,12 @@ func (c *core) persistLocked() error {
 	for _, e := range c.history.Entries {
 		keep[e.Frame] = true
 	}
+	if c.baselines.Frame != "" {
+		keep[c.baselines.Frame] = true
+	}
+	if err := c.store.writeJSON(baselinesFile, c.baselines); err != nil {
+		return err
+	}
 	// History first: a crash between the two writes leaves a history that
 	// already lists the new screen, never a screen missing from history.
 	if err := c.store.writeJSON(historyFile, c.history); err != nil {
@@ -209,6 +211,20 @@ func (c *core) restore() error {
 	if _, err := c.store.readJSON(historyFile, &c.history); err != nil {
 		logf("restore history: %v", err)
 		c.history = historyRecord{}
+	}
+	if _, err := c.store.readJSON(baselinesFile, &c.baselines); err != nil {
+		logf("restore baselines: %v", err)
+		c.baselines = baselineRecord{}
+	}
+	if c.baselines.Baselines == nil {
+		c.baselines.Baselines = map[string]baselineDef{}
+	}
+	if id := c.baselines.Frame; id != "" {
+		f, err := c.store.frame(id)
+		if err != nil {
+			logf("restore baseline frame: %v", err)
+		}
+		c.goodFrame = f
 	}
 	var rec screenRecord
 	ok, err := c.store.readJSON(screenFile, &rec)
@@ -237,6 +253,9 @@ func (c *core) close() {
 	c.closed = true
 	if c.expiry != nil {
 		c.expiry.Stop()
+	}
+	if c.tick != nil {
+		c.tick.Stop()
 	}
 	c.writer.stop()
 }

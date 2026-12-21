@@ -14,6 +14,7 @@ import (
 
 const serverInstructions = `epd drives a %[1]dx%[2]d black-and-white e-paper display on the user's desk.
 Call get_status first to see what is showing and the panel size. Use show_markdown to put a screen in front of the user; it returns the rendered image so you can confirm it. Give temporary content a ttl so it disappears on its own; without one a screen stays until replaced. The panel is redrawn at most every %[3]s: rapid pushes are coalesced to the newest, so get_display may briefly lag a push. Use get_display to see exactly what the user sees, and list_history + reshow to bring back an earlier screen.
+When no push is showing, the active baseline shows: a named template screen (save_baseline, render_preview, activate_baseline) that re-renders on an interval; show_markdown accepts the same template syntax, rendered once.
 Screens are tiny: keep content short (a heading, a few bullets or a small table). The Markdown owns the whole screen: no header, footer, date or margins are added.`
 
 // newMCPHandler registers one MCP tool per core operation. To add a tool:
@@ -25,7 +26,7 @@ func newMCPHandler(c *core) http.Handler {
 		server.WithToolCapabilities(false),
 		server.WithInstructions(fmt.Sprintf(serverInstructions, w, h, c.writer.minInterval)),
 	)
-	for _, t := range mcpTools(c, w, h) {
+	for _, t := range append(mcpTools(c, w, h), baselineMCPTools(c, w, h)...) {
 		s.AddTool(t.tool, t.handler)
 	}
 	return server.NewStreamableHTTPServer(s)

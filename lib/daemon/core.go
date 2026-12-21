@@ -27,10 +27,25 @@ type core struct {
 	store   *store
 	history historyRecord
 	closed  bool
+
+	// Baselines (baseline.go).
+	loc            *time.Location        // server timezone for templates
+	sources        map[string]dataSource // template data by name (pipeline.go)
+	baselines      baselineRecord
+	goodFrame      *panel.Frame // last good render of the active baseline
+	baselineGen    int          // bumped whenever the active baseline changes
+	renderInterval time.Duration
+	tick           clock.Timer
 }
 
-func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval time.Duration, tuning RefreshTuning) *core {
-	c := &core{panel: p, clock: clk, store: st}
+func newCore(p panel.Panel, clk clock.Clock, st *store, minInterval, renderInterval time.Duration, loc *time.Location, tuning RefreshTuning) *core {
+	c := &core{
+		panel: p, clock: clk, store: st,
+		loc:            loc,
+		sources:        map[string]dataSource{"time": timeSource{loc}},
+		baselines:      baselineRecord{Baselines: map[string]baselineDef{}},
+		renderInterval: renderInterval,
+	}
 	c.writer = &panelWriter{
 		panel:       p,
 		clock:       clk,
@@ -55,7 +70,10 @@ type status struct {
 	PushedAt  *time.Time `json:"pushed_at,omitempty"`
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	HistoryID string     `json:"history_id,omitempty"`
-	Panel     panelInfo  `json:"panel"`
+	// Baseline is the active baseline (shown when Kind is "baseline", and
+	// whenever a push expires), with its last render error, if any.
+	Baseline *baselineStatus `json:"baseline,omitempty"`
+	Panel    panelInfo       `json:"panel"`
 }
 
 // showMarkdownInput is the show_markdown argument set.
@@ -107,12 +125,12 @@ func (c *core) showMarkdown(in showMarkdownInput) (*shown, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, h := c.panel.Width(), c.panel.Height()
-	res, err := c.renderer.Markdown(in.Template, w, h)
+	// Template syntax is rendered once, now: a push is a snapshot.
+	res, err := c.renderTemplate(in.Template)
 	if err != nil {
-		return nil, contentError(err)
+		return nil, err
 	}
-	return c.push(res, rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template}, ttl, refresh)
+	return c.push(res.Result, rendered{kind: contentMarkdown, title: in.Title, source: in.Source, template: in.Template}, ttl, refresh)
 }
 
 // push records a rendered screen in history and displays it as a push,
@@ -147,6 +165,12 @@ func (c *core) statusLocked() status {
 	if s := c.current; s != nil {
 		at := s.pushedAt
 		st.Kind, st.Title, st.Source, st.PushedAt, st.ExpiresAt, st.HistoryID = s.kind, s.title, s.source, &at, s.expiresAt, s.historyID
+	}
+	if b := c.baselines; b.Active != "" {
+		if c.current == nil {
+			st.Kind = kindBaseline
+		}
+		st.Baseline = &baselineStatus{Name: b.Active, RenderedAt: b.RenderedAt, Error: b.Error, ErrorAt: b.ErrorAt}
 	}
 	return st
 }

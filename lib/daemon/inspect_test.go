@@ -16,7 +16,13 @@ type statusBody struct {
 	Source    string     `json:"source"`
 	PushedAt  *time.Time `json:"pushed_at"`
 	ExpiresAt *time.Time `json:"expires_at"`
-	Panel     struct {
+	Baseline  *struct {
+		Name       string     `json:"name"`
+		RenderedAt *time.Time `json:"rendered_at"`
+		Error      string     `json:"error"`
+		ErrorAt    *time.Time `json:"error_at"`
+	} `json:"baseline"`
+	Panel struct {
 		Width  int `json:"width"`
 		Height int `json:"height"`
 	} `json:"panel"`

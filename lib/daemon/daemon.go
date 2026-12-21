@@ -43,6 +43,12 @@ type Options struct {
 	// Refresh tunes partial vs full refresh selection; zero fields take
 	// DefaultRefreshTuning.
 	Refresh RefreshTuning
+	// RenderInterval is how often the active baseline is re-rendered.
+	// Defaults to DefaultRenderInterval.
+	RenderInterval time.Duration
+	// Location is the server timezone templates see ({{ now }},
+	// {{ .time.now }}). Defaults to UTC.
+	Location *time.Location
 	// SkipFsync skips fsync on state writes. Writes stay atomic against a
 	// process crash but not a power cut. For tests only.
 	SkipFsync bool
@@ -75,12 +81,19 @@ func New(opts Options) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("daemon: state dir: %w", err)
 	}
-	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.Refresh)
+	if opts.RenderInterval <= 0 {
+		opts.RenderInterval = DefaultRenderInterval
+	}
+	if opts.Location == nil {
+		opts.Location = time.UTC
+	}
+	c := newCore(opts.Panel, opts.Clock, st, opts.MinInterval, opts.RenderInterval, opts.Location, opts.Refresh)
 	c.renderer = newRenderer(opts)
 	if err := c.restore(); err != nil {
 		// Start anyway: a server that cannot restore is still useful.
 		logf("%v", err)
 	}
+	c.startTicks()
 
 	mux := http.NewServeMux()
 	mountREST(mux, c)

@@ -46,13 +46,14 @@ type Harness struct {
 }
 
 type config struct {
-	width, height int
-	token         string
-	stateDir      string
-	clock         *clock.Fake
-	httpClient    *http.Client
-	minInterval   time.Duration
-	refresh       daemon.RefreshTuning
+	width, height  int
+	token          string
+	stateDir       string
+	clock          *clock.Fake
+	httpClient     *http.Client
+	minInterval    time.Duration
+	renderInterval time.Duration
+	refresh        daemon.RefreshTuning
 }
 
 // Option customises the harness.
@@ -82,6 +83,10 @@ func WithMinInterval(d time.Duration) Option { return func(c *config) { c.minInt
 // daemon.DefaultRefreshTuning).
 func WithRefreshTuning(t daemon.RefreshTuning) Option { return func(c *config) { c.refresh = t } }
 
+// WithRenderInterval sets how often the active baseline is re-rendered
+// (default daemon.DefaultRenderInterval).
+func WithRenderInterval(d time.Duration) Option { return func(c *config) { c.renderInterval = d } }
+
 // New starts a server for the duration of the test.
 func New(t testing.TB, opts ...Option) *Harness {
 	t.Helper()
@@ -98,14 +103,15 @@ func New(t testing.TB, opts ...Option) *Harness {
 	p := panel.NewFake(cfg.width, cfg.height)
 
 	srv, err := daemon.New(daemon.Options{
-		Panel:       p,
-		Clock:       cfg.clock,
-		StateDir:    cfg.stateDir,
-		Token:       cfg.token,
-		HTTPClient:  cfg.httpClient,
-		MinInterval: cfg.minInterval,
-		Refresh:     cfg.refresh,
-		SkipFsync:   true,
+		Panel:          p,
+		Clock:          cfg.clock,
+		StateDir:       cfg.stateDir,
+		Token:          cfg.token,
+		HTTPClient:     cfg.httpClient,
+		MinInterval:    cfg.minInterval,
+		RenderInterval: cfg.renderInterval,
+		Refresh:        cfg.refresh,
+		SkipFsync:      true,
 	})
 	if err != nil {
 		t.Fatalf("daemon.New: %v", err)
