@@ -93,6 +93,8 @@ tables, task lists, bold/italic/strikethrough, inline code).
   instance name (`{{ .weather.temperature }}`). A failing provider keeps its
   last data and sets `{{ .providers.NAME.stale }}` / `.error`.
 - Columns: `:::columns 1fr 2fr`, `:::col` before each column, `:::` to close.
+  `:::col invert` draws that column white on black, solid down to the page
+  bottom (a side panel); put widgets in it without `invert=true`.
 - Images: `![alt](SRC){width=N}`. `SRC` is `icon:NAME`, `https://...`,
   `data:image/png;base64,...` or `widget:NAME?...`. Photos are dithered.
 - Icons: `clear-day clear-night partly-cloudy-day partly-cloudy-night cloudy

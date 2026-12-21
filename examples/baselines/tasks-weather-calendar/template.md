@@ -31,10 +31,10 @@
 {{- $active = $active | sortBy "due_date" | sortBy "-priority" -}}
 
 :::columns 8fr 17fr
-:::col
-![](widget:date?size=256x230&invert=true)
+:::col invert
+![](widget:date?size=256x230)
 
-![](widget:weather?provider=weather&size=256x150&invert=true)
+![](widget:weather?provider=weather&size=256x150)
 :::col
 ![]({{ printf "widget:text?size=544x56&bold=false&invert=true&text=%s" (urlquery $header) }})
 
