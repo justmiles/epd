@@ -70,6 +70,55 @@ func mountREST(mux *http.ServeMux, c *core) {
 		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
 	})
 
+	mux.HandleFunc("POST "+APIPrefix+"/baselines/preview", func(w http.ResponseWriter, r *http.Request) {
+		var in previewInput
+		if !decodeOptional(w, r, &in) {
+			return
+		}
+		res, err := c.renderPreview(in)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, previewResponse{OverflowPx: res.OverflowPx, Warnings: res.Warnings, ImagePNG: res.PNG})
+	})
+
+	mux.HandleFunc("GET "+APIPrefix+"/baselines", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, c.listBaselines())
+	})
+
+	mux.HandleFunc("PUT "+APIPrefix+"/baselines/{name}", func(w http.ResponseWriter, r *http.Request) {
+		var in saveBaselineInput
+		if !decodeOptional(w, r, &in) {
+			return
+		}
+		in.Name = r.PathValue("name")
+		res, err := c.saveBaseline(in)
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, saveBaselineResponse{Baseline: res.Baseline, Warnings: res.Warnings, ImagePNG: res.PNG})
+	})
+
+	mux.HandleFunc("DELETE "+APIPrefix+"/baselines/{name}", func(w http.ResponseWriter, r *http.Request) {
+		res, err := c.deleteBaseline(baselineNameInput{Name: r.PathValue("name")})
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	})
+
+	mux.HandleFunc("POST "+APIPrefix+"/baselines/{name}/activate", func(w http.ResponseWriter, r *http.Request) {
+		res, err := c.activateBaseline(baselineNameInput{Name: r.PathValue("name")})
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, pushResponse{Status: res.Status, ImagePNG: res.PNG})
+	})
+
 	mux.HandleFunc("GET "+APIPrefix+"/status", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.status())
 	})
@@ -102,6 +151,21 @@ type pushResponse struct {
 	ImagePNG []byte `json:"image_png"`
 }
 
+// previewResponse is the render_preview result. ImagePNG is the content at
+// its natural height.
+type previewResponse struct {
+	OverflowPx int      `json:"overflow_px"`
+	Warnings   []string `json:"warnings"`
+	ImagePNG   []byte   `json:"image_png"`
+}
+
+// saveBaselineResponse is the save_baseline result.
+type saveBaselineResponse struct {
+	Baseline baselineSummary `json:"baseline"`
+	Warnings []string        `json:"warnings"`
+	ImagePNG []byte          `json:"image_png"`
+}
+
 // errorResponse is the REST error body.
 type errorResponse struct {
 	Error      string `json:"error"`
@@ -114,8 +178,11 @@ func writeError(w http.ResponseWriter, err error) {
 		arg *argError
 		ovf *overflowError
 		nf  *notFoundError
+		te  *templateError
 	)
 	switch {
+	case errors.As(err, &te):
+		writeJSON(w, http.StatusBadRequest, errorResponse{Error: te.Error()})
 	case errors.As(err, &nf):
 		writeJSON(w, http.StatusNotFound, errorResponse{Error: nf.Error()})
 	case errors.As(err, &ovf):
