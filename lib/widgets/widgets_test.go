@@ -182,6 +182,47 @@ func TestWeatherFromAnUnknownProviderIsAnError(t *testing.T) {
 	}
 }
 
+func TestBadWidgetReferencesAreClearImageErrors(t *testing.T) {
+	cases := map[string]string{
+		"widget:calender":                `unknown widget "calender" (available: calendar, clock, weather)`,
+		"widget:calendar?size=260":       `size "260": want WIDTHxHEIGHT`,
+		"widget:calendar?size=axb":       `size "axb": want WIDTHxHEIGHT`,
+		"widget:calendar?size=0x220":     `size "0x220": width and height must be 1-2000 pixels`,
+		"widget:calendar?size=26000x220": `size "26000x220": width and height must be 1-2000 pixels`,
+		"widget:calendar?start=tuesday":  `calendar start "tuesday"`,
+		"widget:clock?format=13h":        `clock format "13h"`,
+	}
+	for ref, want := range cases {
+		t.Run(ref, func(t *testing.T) {
+			_, err := renderMD(t, options(), "![]("+ref+")")
+			var imgErr *render.ImageError
+			if !errors.As(err, &imgErr) || !strings.Contains(err.Error(), want) {
+				t.Fatalf("err = %v, want an image error containing %q", err, want)
+			}
+		})
+	}
+}
+
+func TestWidgetsComposeInsideColumns(t *testing.T) {
+	o := options()
+	o.Weather = weatherFrom(map[string]widgets.WeatherReport{"weather": {Data: &chicagoMorning}})
+	md := `:::columns 1fr 1fr
+:::col
+![](widget:calendar?size=260x220)
+:::col
+![](widget:clock?size=260x120)
+
+![](widget:weather?size=500x150)
+:::
+`
+	f := mustRender(t, o, md)
+	// The weather card asked for more than its column; it is scaled to fit.
+	if ink := inkBounds(f); ink.Max.X > 800 || ink.Dx() < 600 {
+		t.Fatalf("ink spans %v, want both columns used within the panel", ink)
+	}
+	assertGolden(t, "columns", f)
+}
+
 func TestClockShowsTheTimeAndDate(t *testing.T) {
 	f := mustRender(t, options(), "![](widget:clock?size=260x120)")
 	assertGolden(t, "clock-260x120", f)
