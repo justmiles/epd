@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/justmiles/epd/lib/panel"
 	xdraw "golang.org/x/image/draw"
 )
 
@@ -65,6 +66,35 @@ func decodeRaster(data []byte) (image.Image, error) {
 		return nil, fmt.Errorf("decode: %w", err)
 	}
 	return img, nil
+}
+
+// Image renders a PNG (or JPEG/GIF) as a full screen: scaled down to fit
+// the panel if needed (never up), centred on white, and dithered unless
+// dither is false (then thresholded, which suits line art and screenshots).
+// Undecodable data is an *ImageError.
+func (r *Renderer) Image(data []byte, dither bool, width, height int) (*Result, error) {
+	img, err := decodeRaster(data)
+	if err != nil {
+		return nil, &ImageError{Ref: "png", Err: err}
+	}
+	b := img.Bounds()
+	if b.Dx() > width || b.Dy() > height {
+		s := min(float64(width)/float64(b.Dx()), float64(height)/float64(b.Dy()))
+		img = scale(img, max(1, int(float64(b.Dx())*s+0.5)), max(1, int(float64(b.Dy())*s+0.5)))
+		b = img.Bounds()
+	}
+	if dither {
+		img = Dither(img)
+	}
+	page := whiteCanvas(width, height)
+	at := image.Pt((width-b.Dx())/2, (height-b.Dy())/2)
+	draw.Draw(page, image.Rectangle{Min: at, Max: at.Add(b.Size())}, img, b.Min, draw.Over)
+	frame := panel.FromImage(page, width, height)
+	preview, err := EncodePNG(frame)
+	if err != nil {
+		return nil, err
+	}
+	return &Result{Frame: frame, Preview: preview}, nil
 }
 
 // rasterImage fits and dithers a decoded raster for a Markdown image.
